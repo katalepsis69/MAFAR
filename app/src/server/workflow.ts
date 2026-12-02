@@ -1,0 +1,345 @@
+import type { Database } from "bun:sqlite";
+import type { SessionUser } from "./sessions";
+import { appendAudit } from "./audit";
+import { notifyOffice, notifyOriginator } from "./notify";
+import { buildScope, retagDocument } from "./documents";
+import { ruleFor, type Action, type Status } from "./policy";
+
+export class TransitionReject extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export interface TransitionInput {
+  action: Action;
+  remarks?: string;
+  recipient_office_ids?: number[];
+  endorse_to_office_id?: number;
+}
+
+interface DocHead {
+  id: number;
+  doc_code: string;
+  status: Status;
+  registered_by: number;
+  sender_office_id: number | null;
+  title: string;
+}
+
+function head(db: Database, code: string, user: SessionUser): DocHead {
+  const scope = buildScope(user);
+  const row = db
+    .query<DocHead | null, (string | number)[]>(
+      `SELECT d.id, d.doc_code, ds.code AS status, d.registered_by, d.sender_office_id, d.title,
+              d.is_withdrawn
+         FROM documents d JOIN document_statuses ds ON ds.id = d.status_id
+        WHERE d.doc_code = ? AND ${scope.clause}`,
+    )
+    .get(code, ...scope.params);
+  if (!row) throw new TransitionReject(404, `No document ${code} is visible to you.`);
+  if ((row as DocHead & { is_withdrawn: number }).is_withdrawn) {
+    throw new TransitionReject(409, `${code} is withdrawn and cannot be transited (FR-DOC-07).`);
+  }
+  return row;
+}
+
+/**
+ * Route and endorse targets must be real, open offices (FR-DOC-04). Before this check a made-up
+ * id reached the foreign key inside the transaction and the client got a 500 with a SQLite
+ * message instead of a 422 it can show, which is the failure FR-WF-07 exists to prevent. The
+ * names come back resolved so the notify loop below does not re-query per office.
+ */
+function openOffices(db: Database, ids: number[], what: string): Map<number, string> {
+  if (ids.length === 0) return new Map();
+  const placeholders = ids.map(() => "?").join(",");
+  const rows = db
+    .query<{ id: number; name: string }, number[]>(
+      `SELECT id, name FROM offices WHERE id IN (${placeholders}) AND is_active = 1`,
+    )
+    .all(...ids);
+  if (rows.length !== ids.length) {
+    throw new TransitionReject(
+      422,
+      `Every ${what} has to be an open office in the directory (FR-DOC-04). A closed or unknown office is refused.`,
+    );
+  }
+  return new Map(rows.map((r) => [r.id, r.name]));
+}
+
+/**
+ * Apply one workflow transition (FR-WF-01 to 07, UC-02, §4.4.1). Everything happens in one
+ * IMMEDIATE transaction: the status write, the routing log, the recipient obligation, the
+ * notifications and the audit row. A rejected transition writes nothing at all, so there is
+ * no half-applied state to explain (SRS §6.3).
+ */
+export function applyTransition(
+  db: Database,
+  user: SessionUser,
+  code: string,
+  input: TransitionInput,
+  ctx: { session_id: string | null; ip: string | null; user_agent: string | null },
+): { doc_code: string; from: Status; to: Status } {
+  const doc = head(db, code, user);
+  const rule = ruleFor(user.role, doc.status, input.action);
+  if (!rule) {
+    // The matrix is exhaustive: an absent row is forbidden, and the message names what is
+    // actually possible so a records officer is not left guessing (FR-WF-03, §6.4).
+    throw new TransitionReject(
+      403,
+      `${user.role} cannot ${input.action} a document that is ${doc.status}.`,
+    );
+  }
+
+  const reason = input.remarks?.trim() ?? "";
+  if (rule.requires.includes("reason") && reason.length === 0) {
+    throw new TransitionReject(422, `${rule.label} requires a written reason (FR-WF-04).`);
+  }
+
+  let recipients: number[] = [];
+  let routedNames = new Map<number, string>();
+  if (rule.requires.includes("recipients")) {
+    const existing = db
+      .query<{ id: number }, [number]>("SELECT id FROM document_recipients WHERE document_id = ?")
+      .all(doc.id);
+    const supplied = [...new Set((input.recipient_office_ids ?? []).filter((n) => Number.isInteger(n) && n > 0))];
+    if (existing.length === 0 && supplied.length === 0) {
+      throw new TransitionReject(422, "At least one recipient office is required (FR-WF-01).");
+    }
+    recipients = supplied;
+    routedNames = openOffices(db, recipients, "recipient office");
+  }
+
+  let endorseTo: number | null = null;
+  let endorsedName = "";
+  if (rule.requires.includes("endorse_to")) {
+    endorseTo = input.endorse_to_office_id ?? null;
+    if (endorseTo == null || !Number.isInteger(endorseTo) || endorseTo <= 0) {
+      throw new TransitionReject(422, "Endorsing needs the office you are endorsing it to.");
+    }
+    if (endorseTo === user.office_id) {
+      throw new TransitionReject(422, "An office cannot endorse a document to itself.");
+    }
+    endorsedName = openOffices(db, [endorseTo], "endorsement target").get(endorseTo) ?? "";
+  }
+
+  const now = new Date().toISOString();
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const statusId = (
+      db.query<{ id: number }, [string]>("SELECT id FROM document_statuses WHERE code = ?").get(rule.to)!
+    ).id;
+    db.query("UPDATE documents SET status_id = ? WHERE id = ?").run(statusId, doc.id);
+
+    db.query(
+      `INSERT INTO routing_logs
+         (document_id, from_status, to_status, from_office_id, to_office_id, actor_user_id, actor_role, acted_at_utc, remarks)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(doc.id, doc.status, rule.to, user.office_id, endorseTo, user.id, user.role, now, reason || null);
+
+    if (rule.action === "route") {
+      for (const officeId of recipients) {
+        db.query(
+          `INSERT INTO document_recipients (document_id, office_id, action_state) VALUES (?, ?, 'pending')
+           ON CONFLICT (document_id, office_id) DO UPDATE SET action_state = 'pending', acted_at_utc = NULL,
+             acted_by_user_id = NULL, remarks = NULL`,
+        ).run(doc.id, officeId);
+        notifyOffice(db, officeId, doc.id, `Document ${doc.doc_code} routed to ${routedNames.get(officeId)}`);
+      }
+      // The recipient names live inside the search text (§7.5), so routing one that was not
+      // already on the document has to recompute it. Without this a document routed after
+      // registration cannot be found by the office it was routed to (FR-SRCH-01).
+      if (recipients.length > 0) retagDocument(db, doc.id);
+    }
+
+    if (rule.action === "resubmit") {
+      // A returned document goes back to the offices that already held it (§4.4.1).
+      const holders = db
+        .query<{ office_id: number }, [number]>("SELECT office_id FROM document_recipients WHERE document_id = ?")
+        .all(doc.id);
+      db.query(
+        "UPDATE document_recipients SET action_state = 'pending', acted_at_utc = NULL, acted_by_user_id = NULL, remarks = NULL WHERE document_id = ?",
+      ).run(doc.id);
+      for (const h of holders) {
+        notifyOffice(db, h.office_id, doc.id, `Document ${doc.doc_code} has been re-routed to you`);
+      }
+    }
+
+    if (rule.action === "endorse") {
+      if (user.office_id != null) {
+        db.query(
+          `UPDATE document_recipients SET action_state = 'acted', acted_at_utc = ?, acted_by_user_id = ?, remarks = ?
+            WHERE document_id = ? AND office_id = ?`,
+        ).run(now, user.id, reason || null, doc.id, user.office_id);
+      }
+      db.query(
+        `INSERT INTO document_recipients (document_id, office_id, action_state) VALUES (?, ?, 'pending')
+         ON CONFLICT (document_id, office_id) DO UPDATE SET action_state = 'pending', acted_at_utc = NULL,
+           acted_by_user_id = NULL, remarks = NULL`,
+      ).run(doc.id, endorseTo!);
+      retagDocument(db, doc.id);
+      notifyOffice(db, endorseTo!, doc.id, `Document ${doc.doc_code} endorsed to ${endorsedName}`);
+      notifyOriginator(db, doc.id, "endorsed", `Document ${doc.doc_code} was endorsed to ${endorsedName}`);
+    }
+
+    if (rule.action === "return") {
+      if (user.office_id != null) {
+        db.query(
+          `UPDATE document_recipients SET action_state = 'returned', acted_at_utc = ?, acted_by_user_id = ?, remarks = ?
+            WHERE document_id = ? AND office_id = ?`,
+        ).run(now, user.id, reason, doc.id, user.office_id);
+      }
+      notifyOriginator(
+        db,
+        doc.id,
+        "returned",
+        `Document ${doc.doc_code} was returned: ${reason}`,
+      );
+    }
+
+    if (rule.action === "approve" || rule.action === "disapprove") {
+      // The chain decision closes every office's obligation to act (FR-WF-05, §7.4: the two
+      // fields stay separate facts, but a decided document is no longer owed by anyone).
+      db.query(
+        `UPDATE document_recipients SET action_state = 'acted', acted_at_utc = ?, acted_by_user_id = ?
+          WHERE document_id = ? AND action_state = 'pending'`,
+      ).run(now, user.id, doc.id);
+      notifyOriginator(
+        db,
+        doc.id,
+        rule.action === "approve" ? "approved" : "disapproved",
+        rule.action === "approve"
+          ? `Document ${doc.doc_code} was approved`
+          : `Document ${doc.doc_code} was disapproved: ${reason}`,
+      );
+    }
+
+    if (rule.action === "release" || rule.action === "close" || rule.action === "archive" || rule.action === "cancel") {
+      notifyOriginator(
+        db,
+        doc.id,
+        rule.to,
+        `Document ${doc.doc_code} is now ${rule.to}${reason ? `: ${reason}` : ""}`,
+      );
+    }
+
+    appendAudit(db, {
+      ...ctx,
+      user_id: user.id,
+      role_snapshot: user.role,
+      action_type: "DOCUMENT_TRANSITION",
+      entity: "documents",
+      entity_id: doc.id,
+      doc_code: doc.doc_code,
+      old: { status: doc.status },
+      new: { status: rule.to, action: rule.action, remarks: reason || null },
+    });
+
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    if (e instanceof TransitionReject) throw e;
+    throw e;
+  }
+
+  return { doc_code: doc.doc_code, from: doc.status, to: rule.to };
+}
+
+/**
+ * Metadata edit by the originating Record Officer while the document is still Logged
+ * (FR-DOC-06). Before and after values go to the audit trail.
+ */
+export function editMetadata(
+  db: Database,
+  user: SessionUser,
+  code: string,
+  patch: { title?: string; description?: string; priority?: string; due_date?: string | null; classification?: string },
+  ctx: { session_id: string | null; ip: string | null; user_agent: string | null },
+): { doc_code: string } {
+  const doc = head(db, code, user);
+  if (doc.status !== "logged") {
+    throw new TransitionReject(409, "Only a Logged document can be edited; it has already been routed (FR-DOC-06).");
+  }
+  if (doc.registered_by !== user.id) {
+    throw new TransitionReject(403, "Only the officer who registered this document may edit it (FR-DOC-06).");
+  }
+
+  const before = db.query<Record<string, unknown>, [number]>("SELECT * FROM documents WHERE id = ?").get(doc.id)!;
+  const sets: string[] = [];
+  const params: (string | number | null)[] = [];
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) continue;
+    sets.push(`${k} = ?`);
+    params.push(v);
+  }
+  if (sets.length === 0) throw new TransitionReject(400, "Nothing to change.");
+
+  const now = new Date().toISOString();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.query(`UPDATE documents SET ${sets.join(", ")} WHERE id = ?`).run(...params, doc.id);
+    appendAudit(db, {
+      ...ctx,
+      user_id: user.id,
+      role_snapshot: user.role,
+      action_type: "DOCUMENT_EDIT",
+      entity: "documents",
+      entity_id: doc.id,
+      doc_code: doc.doc_code,
+      old: before,
+      new: { ...patch, edited_at_utc: now },
+    });
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  return { doc_code: doc.doc_code };
+}
+
+/**
+ * Withdraw, never delete (FR-DOC-07). The code is permanently retired because it may already
+ * be printed on a physical label, and the flag is visible only to IT Personnel and the
+ * Director, so an ordinary search does not show half the ministry's records as missing.
+ */
+export function withdrawDocument(
+  db: Database,
+  user: SessionUser,
+  code: string,
+  reason: string,
+  ctx: { session_id: string | null; ip: string | null; user_agent: string | null },
+): { doc_code: string } {
+  if (!["R2", "R6"].includes(user.role)) {
+    throw new TransitionReject(403, "Only IT Personnel and the Director may withdraw a document (FR-DOC-07).");
+  }
+  if (reason.trim().length === 0) {
+    throw new TransitionReject(422, "A withdrawal reason is required (FR-DOC-07).");
+  }
+  const doc = head(db, code, user);
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.query(
+      `UPDATE documents SET is_withdrawn = 1, withdrawn_reason = ?, withdrawn_at_utc = ? WHERE id = ?`,
+    ).run(reason.trim(), new Date().toISOString(), doc.id);
+    appendAudit(db, {
+      ...ctx,
+      user_id: user.id,
+      role_snapshot: user.role,
+      action_type: "DOCUMENT_WITHDRAW",
+      entity: "documents",
+      entity_id: doc.id,
+      doc_code: doc.doc_code,
+      new: { withdrawn_reason: reason.trim() },
+    });
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  return { doc_code: doc.doc_code };
+}

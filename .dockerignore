@@ -1,0 +1,16 @@
+.git
+.gitignore
+.freebuff
+.mlai
+.spike
+docs
+figures
+scripts
+*.docx
+*.jpg
+*.md
+*.bat
+app/node_modules
+app/dist
+app/data
+app/bin

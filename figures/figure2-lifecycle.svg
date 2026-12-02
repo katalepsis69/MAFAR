@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="650" height="242" viewBox="0 13 650 242" role="img" aria-label="Document lifecycle with rollup buckets">
+  <style>
+    .st { fill: #ffffff; stroke: #e4e4e7; stroke-width: 1.5; }
+    .lbl { font-family: "Times New Roman", serif; font-size: 14.5px; fill: #18181b; }
+    .bl { font-family: "Times New Roman", serif; font-size: 12.5px; fill: #71717a; }
+    .e { stroke: #71717a; stroke-width: 1.4; fill: none; }
+    .ea { stroke: #1d4e73; stroke-width: 1.6; fill: none; }
+  </style>
+  <defs>
+    <marker id="g" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 z" fill="#71717a"/>
+    </marker>
+    <marker id="n" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 z" fill="#1d4e73"/>
+    </marker>
+  </defs>
+
+  <g transform="scale(0.65)">
+
+  <!-- bucket bands -->
+  <rect x="20" y="44" width="960" height="92" fill="#15803d" opacity="0.06"/>
+  <rect x="20" y="150" width="960" height="152" fill="#b45309" opacity="0.06"/>
+  <rect x="20" y="314" width="960" height="76" fill="#dc2626" opacity="0.06"/>
+  <text class="bl" x="972" y="60" text-anchor="end">APPROVED bucket</text>
+  <text class="bl" x="972" y="166" text-anchor="end">PENDING bucket</text>
+  <text class="bl" x="972" y="330" text-anchor="end">DISAPPROVED bucket</text>
+
+  <!-- edges before nodes -->
+  <path class="ea" d="M158 219 H210" marker-end="url(#n)"/>
+  <path class="ea" d="M328 219 H380" marker-end="url(#n)"/>
+  <path class="ea" d="M269 196 V140" marker-end="url(#n)"/>
+  <path class="ea" d="M420 196 L332 140" marker-end="url(#n)"/>
+  <path class="e" d="M230 242 V346 H396" marker-end="url(#g)"/>
+  <path class="e" d="M470 242 V322" marker-end="url(#g)"/>
+  <path class="e" d="M250 242 V266 H600 V246" marker-end="url(#g)"/>
+  <path class="e" d="M630 242 V288 H300 V246" marker-end="url(#g)"/>
+  <path class="e" d="M99 242 V322" marker-end="url(#g)"/>
+  <path class="ea" d="M328 113 H380" marker-end="url(#n)"/>
+  <path class="ea" d="M498 113 H590" marker-end="url(#n)"/>
+  <path class="ea" d="M300 90 C430 58 700 58 828 86" marker-end="url(#n)"/>
+
+  <!-- nodes -->
+  <rect class="st" x="40" y="196" width="118" height="46" rx="6"/>
+  <text class="lbl" x="62" y="224">Logged</text>
+  <rect class="st" x="210" y="196" width="118" height="46" rx="6"/>
+  <text class="lbl" x="232" y="224">Pending</text>
+  <rect class="st" x="380" y="196" width="118" height="46" rx="6"/>
+  <text class="lbl" x="402" y="224">Endorsed</text>
+  <rect class="st" x="560" y="196" width="118" height="46" rx="6"/>
+  <text class="lbl" x="582" y="224">Returned</text>
+
+  <rect class="st" x="210" y="90" width="118" height="46" rx="6"/>
+  <text class="lbl" x="232" y="118">Approved</text>
+  <rect class="st" x="380" y="90" width="118" height="46" rx="6"/>
+  <text class="lbl" x="402" y="118">Released</text>
+  <rect class="st" x="590" y="90" width="118" height="46" rx="6"/>
+  <text class="lbl" x="612" y="118">Closed</text>
+  <rect class="st" x="800" y="90" width="118" height="46" rx="6"/>
+  <text class="lbl" x="822" y="118">Archived</text>
+
+  <rect class="st" x="40" y="326" width="118" height="46" rx="6"/>
+  <text class="lbl" x="62" y="354">Cancelled</text>
+  <rect class="st" x="400" y="326" width="118" height="46" rx="6"/>
+  <text class="lbl" x="422" y="354">Disapproved</text>
+
+  <!-- labels sit in the gap between their own two channels, clear of every line -->
+  <text class="bl" x="330" y="262">return, reason</text>
+  <text class="bl" x="330" y="284">resubmit</text>
+  </g>
+</svg>

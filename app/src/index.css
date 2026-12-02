@@ -1,0 +1,131 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Tokens are the values measured in docs/04-design-master.md. Hex is kept deliberately
+   rather than converting to oklch: the contrast ratios quoted there were computed against
+   these exact hex values. Light is the only shipped theme; the agency prints these records,
+   the offices are daylit, and an unverified second theme is a defect, not a feature. */
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --font-heading: var(--font-sans);
+
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+
+  --color-approved: var(--approved);
+  --color-pending: var(--pending);
+  --color-disapproved: var(--disapproved);
+  --color-series-neutral: var(--series-neutral);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+:root {
+  --background: #fafafa;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --primary: #1d4e73;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --accent: #f4f4f5;
+  --accent-foreground: #18181b;
+  --destructive: #dc2626;
+  --border: #e4e4e7;
+  --input: #e4e4e7;
+  --ring: #1d4e73;
+
+  --approved: #15803d;
+  --pending: #b45309;
+  --disapproved: #dc2626;
+  --series-neutral: #71717a;
+
+  --radius: 0.625rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  html {
+    @apply font-sans;
+    scrollbar-gutter: stable;
+    scroll-padding-block-start: 1rem;
+  }
+  @media (min-width: 768px) {
+    html {
+      scroll-padding-block-start: 5rem;
+    }
+  }
+}
+
+/* FR-RPT-05: every list and report is also a printable page, because staff handed printed
+   lists to each other and the screen has to match the paper. Printing keeps the table and
+   drops the interface: chrome and controls carry `print:hidden`, and the rules below only set
+   the page itself. Black on white, no colour dependence, the header row repeating on each
+   page, and no row split across one. */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+  html {
+    font-size: 11pt;
+  }
+  body {
+    background: #fff;
+  }
+  thead {
+    display: table-header-group;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  main {
+    max-width: none;
+  }
+}
+
+/* MOTION 1: 120ms on hover and focus colour only, and none at all when the user asks for
+   less. No entrance animation exists in this product to disable. */
+@media (prefers-reduced-motion: no-preference) {
+  @layer base {
+    a,
+    button {
+      transition: background-color 120ms ease-out, border-color 120ms ease-out,
+        color 120ms ease-out;
+    }
+  }
+}

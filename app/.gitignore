@@ -1,0 +1,35 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Runtime data: the SQLite database and the uploaded attachments.
+# Never commit these: they hold real records, audit rows and password hashes.
+/data
+/data-*
+*.db
+*.db-wal
+*.db-shm
+
+# Local tunnel binary (copied or downloaded separately, ~55 MB).
+/bin/cloudflared*.exe

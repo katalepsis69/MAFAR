@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="650" height="289" viewBox="0 15.6 650 289" role="img" aria-label="MAFAR DMS three-tier architecture">
+  <style>
+    .box { fill: #ffffff; stroke: #e4e4e7; stroke-width: 1.5; }
+    .zone { fill: none; stroke: #e4e4e7; stroke-width: 1; stroke-dasharray: 6 5; }
+    .lbl { font-family: "Times New Roman", serif; font-size: 15px; fill: #18181b; }
+    .sub { font-family: "Times New Roman", serif; font-size: 12.5px; fill: #71717a; }
+    .zl { font-family: "Times New Roman", serif; font-size: 12.5px; fill: #71717a; letter-spacing: .06em; }
+    .t { font-family: "Times New Roman", serif; font-size: 16px; fill: #18181b; font-weight: bold; }
+    .ln { stroke: #1d4e73; stroke-width: 1.6; fill: none; }
+    .ln2 { stroke: #b45309; stroke-width: 1.6; fill: none; stroke-dasharray: 5 4; }
+  </style>
+  <defs>
+    <marker id="a" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
+      <path d="M0,0 L9,4.5 L0,9 z" fill="#1d4e73"/>
+    </marker>
+    <marker id="b" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
+      <path d="M0,0 L9,4.5 L0,9 z" fill="#b45309"/>
+    </marker>
+  </defs>
+
+  <g transform="scale(0.65)">
+
+  <!-- zones -->
+  <rect class="zone" x="20" y="48" width="230" height="392" rx="8"/>
+  <text class="zl" x="36" y="70">USER SIDE</text>
+  <rect class="zone" x="300" y="48" width="330" height="404" rx="8"/>
+  <text class="zl" x="316" y="70">ONE BUN PROCESS</text>
+  <rect class="zone" x="690" y="48" width="290" height="284" rx="8"/>
+  <text class="zl" x="706" y="70">STORAGE</text>
+
+  <!-- connectors before nodes -->
+  <path class="ln" d="M250 142 H316" marker-end="url(#a)"/>
+  <path class="ln" d="M250 228 C283 228 283 158 316 158" marker-end="url(#a)"/>
+  <path class="ln2" d="M36 356 H28 V130 H36" marker-end="url(#b)"/>
+  <path class="ln" d="M470 174 V200" marker-end="url(#a)"/>
+  <path class="ln" d="M470 264 V290" marker-end="url(#a)"/>
+  <path class="ln" d="M470 354 V380" marker-end="url(#a)"/>
+  <path class="ln" d="M630 142 H706" marker-end="url(#a)"/>
+  <path class="ln" d="M630 232 H706" marker-end="url(#a)"/>
+  <path class="ln" d="M630 406 H668 V184 H706" marker-end="url(#a)"/>
+
+  <!-- user side -->
+  <rect class="box" x="36" y="110" width="214" height="64" rx="6"/>
+  <text class="lbl" x="60" y="138">Desktop browser</text>
+  <text class="sub" x="60" y="158">1280 px, React SPA, one chunk</text>
+  <rect class="box" x="36" y="196" width="214" height="64" rx="6"/>
+  <text class="lbl" x="60" y="224">Tablet browser</text>
+  <text class="sub" x="60" y="244">768 px, same bundle</text>
+  <rect class="box" x="36" y="324" width="214" height="64" rx="6"/>
+  <text class="lbl" x="60" y="352">USB 2D imager</text>
+  <text class="sub" x="60" y="372">keyboard wedge, Enter suffix</text>
+
+  <!-- process stack -->
+  <rect class="box" x="316" y="110" width="314" height="64" rx="6"/>
+  <text class="lbl" x="340" y="138">Hono routes, 31 endpoints</text>
+  <text class="sub" x="340" y="158">session guard, CSRF, zod at the boundary</text>
+  <rect class="box" x="316" y="200" width="314" height="64" rx="6"/>
+  <text class="lbl" x="340" y="228">Policy matrix and workflow</text>
+  <text class="sub" x="340" y="248">transitions as data, one transaction each</text>
+  <rect class="box" x="316" y="290" width="314" height="64" rx="6"/>
+  <text class="lbl" x="340" y="318">Scoped reads, buildScope</text>
+  <text class="sub" x="340" y="338">one office predicate, lists and reports</text>
+  <rect class="box" x="316" y="380" width="314" height="52" rx="6"/>
+  <text class="lbl" x="340" y="402">In-process sweep</text>
+  <text class="sub" x="340" y="422">alerts, single instance by port bind</text>
+
+  <!-- storage -->
+  <rect class="box" x="706" y="110" width="258" height="88" rx="6"/>
+  <text class="lbl" x="730" y="140">SQLite file, WAL mode</text>
+  <text class="sub" x="730" y="160">14 tables, FTS5 index,</text>
+  <text class="sub" x="730" y="178">append-only audit trail</text>
+  <rect class="box" x="706" y="222" width="258" height="76" rx="6"/>
+  <text class="lbl" x="730" y="252">Attachments</text>
+  <text class="sub" x="730" y="272">outside the web root, opaque</text>
+  <text class="sub" x="730" y="290">names, write-once</text>
+  </g>
+</svg>
