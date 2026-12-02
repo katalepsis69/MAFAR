@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   login,
   listOpenOffices,
+  rememberCreatedAccount,
   signup,
-  readCreatedAccounts,
   ApiError,
-  type CreatedAccountHint,
   type OpenOffice,
 } from "@/api";
 import { Button } from "@/components/ui/button";
@@ -19,23 +18,18 @@ import { field } from "@/components/field";
  * failure here is a server answer, printed as it came, because the server already names
  * the cause (locked, deactivated, wrong credentials).
  */
-// shortcut: hardcoded demo credentials for walkthroughs/testing; remove before production agency hand-over.
-const DEMO_ACCOUNTS = [
-  { username: "ro", role: "R1", label: "Record Officer" },
-  { username: "it", role: "R2", label: "IT Personnel" },
-  { username: "fin", role: "R3", label: "Admin-Finance" },
-  { username: "mo", role: "R4", label: "Municipal Officer" },
-  { username: "prov", role: "R5", label: "Provincial Head" },
-  { username: "dir", role: "R6", label: "Director" },
-] as const;
-
-export function Login({ onSignedIn }: { onSignedIn: () => void }) {
-  const [username, setUsername] = useState("");
+export function Login({
+  onSignedIn,
+  initialUsername = "",
+}: {
+  onSignedIn: () => void;
+  initialUsername?: string;
+}) {
+  const [username, setUsername] = useState(initialUsername);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [createdAccounts] = useState<CreatedAccountHint[]>(readCreatedAccounts);
   const passwordRef = useRef<HTMLInputElement>(null);
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
@@ -69,6 +63,11 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
         password: suPassword,
         office_id: Number(suOffice),
       });
+      rememberCreatedAccount({
+        username: r.username,
+        full_name: suFullName.trim(),
+        role: "R4",
+      });
       setUsername(r.username);
       setPassword("");
       setSuPassword("");
@@ -100,19 +99,6 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
   function submit(e: React.FormEvent) {
     e.preventDefault();
     void signIn(username, password);
-  }
-
-  function quickLogin(user: string) {
-    setUsername(user);
-    setPassword("panel2026");
-    void signIn(user, "panel2026");
-  }
-
-  function fillCreated(user: string) {
-    setUsername(user);
-    setPassword("");
-    setError(null);
-    passwordRef.current?.focus();
   }
 
   return (
@@ -190,7 +176,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
                   id="username"
                   name="username"
                   autoComplete="username"
-                  autoFocus
+                  autoFocus={!initialUsername}
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -209,6 +195,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
                     name="password"
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
+                    autoFocus={Boolean(initialUsername)}
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -359,67 +346,6 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
             </Button>
           )}
         </div>
-      </Card>
-
-      <Card className="py-0">
-        <details className="px-6 py-2">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-md text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-            <span>Quick sign-in (demo &amp; created accounts)</span>
-            <span aria-hidden className="text-[11px]">Show / hide</span>
-          </summary>
-
-          <div className="grid gap-6 border-t pt-4 pb-5 md:grid-cols-2">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Seeded demo accounts</p>
-              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {DEMO_ACCOUNTS.map((acc) => (
-                  <Button
-                    key={acc.username}
-                    type="button"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => quickLogin(acc.username)}
-                    className="h-auto min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left font-normal whitespace-normal"
-                  >
-                    <span className="font-medium leading-tight">{acc.label}</span>
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {acc.role} · {acc.username}
-                    </span>
-                  </Button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">
-                Created in this browser session
-              </p>
-              {createdAccounts.length === 0 ? (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  None yet. Accounts added under User management appear here to pre-fill username.
-                </p>
-              ) : (
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {createdAccounts.map((acc) => (
-                    <Button
-                      key={acc.username}
-                      type="button"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => fillCreated(acc.username)}
-                      className="h-auto min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left font-normal whitespace-normal"
-                    >
-                      <span className="w-full truncate font-medium leading-tight">{acc.full_name}</span>
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {acc.role} · {acc.username}
-                      </span>
-                    </Button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </details>
       </Card>
     </main>
   );

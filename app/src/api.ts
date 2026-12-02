@@ -68,7 +68,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     // Idle expiry or deactivation lands here on the next request. Announce it once so the
     // shell drops to the sign-in screen instead of leaving errors on a dead page (FR-AUTH-05).
-    if (res.status === 401) {
+    if (res.status === 401 && url !== "/api/auth/login") {
       clearResourceCache();
       window.dispatchEvent(new Event("mafar:unauthorised"));
     }
