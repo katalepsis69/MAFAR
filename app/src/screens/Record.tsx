@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   addAttachments,
   documentActions,
   reference,
+  respondDocument,
   type Office,
   editDocument,
   getDocument,
@@ -21,6 +22,7 @@ import { field, fieldInline } from "@/components/field";
 import { cn } from "cn";
 import { go } from "@/router";
 import { manilaToday, manilaStamp } from "@/clock";
+import { ROLE_NAMES } from "@/nav";
 import { recordLists } from "@/shared/record";
 
 /**
@@ -122,95 +124,84 @@ export function Record({ user, code, autoPreview = false }: { user: SessionUser;
     doc.registered_by === user.id &&
     doc.is_withdrawn === 0;
   const pendingHolders = recipients.filter((r) => r.action_state === "pending").map((r) => r.office);
+  const myPendingOffice =
+    user.office_id != null &&
+    (doc.status === "pending" || doc.status === "endorsed") &&
+    doc.is_withdrawn === 0
+      ? recipients.find((r) => r.office_id === user.office_id && r.action_state === "pending") ?? null
+      : null;
   // null means the user has not toggled preview yet; "" means explicitly closed.
   const activePreview = preview ?? (autoPreview ? (attachments[0]?.stored_name ?? null) : null);
   const previewFile = attachments.find((a) => a.stored_name === activePreview) ?? null;
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-12">
-      <div className="space-y-6 lg:col-span-8">
-        <Card>
-          <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4 px-6">
-            <div className="min-w-0">
-              <p className="font-mono text-sm text-muted-foreground">{doc.doc_code}</p>
-              <h1 className="mt-1 text-2xl font-semibold">{doc.title}</h1>
-              <CardDescription className="mt-1">
-                {doc.type_name} · {doc.classification} · {doc.priority} · {doc.direction}
-              </CardDescription>
+    <div className="space-y-6">
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4 px-6">
+          <div className="min-w-0">
+            <p className="font-mono text-sm text-muted-foreground">{doc.doc_code}</p>
+            <h1 className="mt-1 text-2xl font-semibold">{doc.title}</h1>
+            <CardDescription className="mt-1">
+              {doc.type_name} · {doc.classification} · {doc.priority} · {doc.direction}
+            </CardDescription>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusBadge status={doc.status} bucket={doc.rollup_bucket} />
+            {isOverdue(doc.due_date, doc.rollup_bucket, today) && (
+              <span className="text-sm font-medium text-destructive">Overdue since {doc.due_date}</span>
+            )}
+            <Button variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => go("/documents?view=all")}>
+              Back to list
+            </Button>
+          </div>
+        </CardHeader>
+        {doc.withdrawn_reason && (
+          <CardContent className="px-6 pt-0">
+            <p className="rounded-md border border-destructive/40 bg-card px-3 py-2 text-sm text-destructive">
+              Withdrawn {doc.withdrawn_at_utc ? manilaStamp(doc.withdrawn_at_utc).slice(0, 10) : ""}: {doc.withdrawn_reason}
+            </p>
+          </CardContent>
+        )}
+      </Card>
+
+      <Card>
+        <CardHeader className="px-6">
+          <CardTitle>Document tracking</CardTitle>
+          <CardDescription>
+            {trackingSummary(doc.status, pendingHolders, recipients.length)}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6 px-6">
+          <TrackingProgress status={doc.status} />
+
+          <div className="grid gap-6 border-t pt-5 lg:grid-cols-12">
+            <div className="space-y-3 lg:col-span-7">
+              <p className="text-sm font-medium">Tracking timeline</p>
+              <TrackingTimeline doc={doc} history={history} />
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <StatusBadge status={doc.status} bucket={doc.rollup_bucket} />
-              {isOverdue(doc.due_date, doc.rollup_bucket, today) && (
-                <span className="text-sm font-medium text-destructive">Overdue since {doc.due_date}</span>
-              )}
-              <Button variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => go("/documents?view=all")}>
-                Back to list
-              </Button>
-            </div>
-          </CardHeader>
 
-          <CardContent className="space-y-5 px-6">
-            {doc.withdrawn_reason && (
-              <p className="rounded-md border border-destructive/40 bg-card px-3 py-2 text-sm text-destructive">
-                Withdrawn {doc.withdrawn_at_utc ? manilaStamp(doc.withdrawn_at_utc).slice(0, 10) : ""}: {doc.withdrawn_reason}
-              </p>
-            )}
-
-            <dl className="grid gap-x-6 gap-y-3 border-t pt-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
-              {[
-                ["Received", doc.received_date],
-                ["Date of letter", doc.date_of_letter ?? "not recorded"],
-                ["Due", doc.due_date ?? "no due date"],
-                ["From", doc.sender_name ?? "unknown office"],
-                ["Registered by", doc.registered_by_name],
-                ["Registered at", manilaStamp(doc.created_at_utc).slice(0, 10)],
-              ].map(([k, v]) => (
-                <div key={k as string}>
-                  <dt className="text-xs font-medium text-muted-foreground">{k}</dt>
-                  <dd className="tabular-nums">{v}</dd>
-                </div>
-              ))}
-            </dl>
-
-            {doc.description && (
-              <div className="border-t pt-4">
-                <p className="text-xs font-medium text-muted-foreground">Description</p>
-                <p className="mt-1 text-sm">{doc.description}</p>
-              </div>
-            )}
-
-            {tags.length > 0 && (
-              <div className="border-t pt-4">
-                <p className="text-xs font-medium text-muted-foreground">Tags</p>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {tags.map((t) => (
-                    <a
-                      key={t}
-                      href={`#/documents?view=all&tag=${encodeURIComponent(t)}`}
-                      className="rounded-md border bg-muted/50 px-2.5 py-1 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {t}
-                    </a>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="border-t pt-4">
+            <div className="space-y-3 lg:col-span-5">
               <p className="text-sm font-medium">Held by</p>
               {recipients.length === 0 ? (
-                <p className="mt-1 text-sm text-muted-foreground">
+                <p className="text-sm text-muted-foreground">
                   Not routed yet. It stays Logged until a Record Officer routes it.
                 </p>
               ) : (
-                <ul className="mt-2 space-y-1.5 text-sm">
+                <ul className="space-y-2 text-sm">
                   {recipients.map((r) => (
-                    <li key={r.office} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
-                      <span>{r.office}</span>
+                    <li
+                      key={r.office}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/20 px-3 py-2.5"
+                    >
+                      <span className="font-medium">{r.office}</span>
                       <span
                         className={
                           "text-xs font-medium " +
-                          (r.action_state === "pending" ? "text-pending" : "text-approved")
+                          (r.action_state === "pending"
+                            ? "text-pending"
+                            : r.action_state === "returned"
+                              ? "text-destructive"
+                              : "text-approved")
                         }
                       >
                         {r.action_state === "pending" ? "owes action" : r.action_state}
@@ -221,197 +212,237 @@ export function Record({ user, code, autoPreview = false }: { user: SessionUser;
                 </ul>
               )}
             </div>
+          </div>
+        </CardContent>
+      </Card>
 
-            {attachments.length > 0 && (
-              <div className="border-t pt-4">
-                <p className="text-sm font-medium">Attachments</p>
-                <ul className="mt-2 space-y-2 text-sm">
-                  {attachments.map((a) => {
-                    const isOpen = activePreview === a.stored_name;
-                    return (
-                      <li key={a.stored_name} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
-                        <div className="min-w-0">
-                          <span className="font-medium">{a.original_name}</span>{" "}
-                          <span className="tabular-nums text-xs text-muted-foreground">
-                            {a.bytes < 1024 ? `${a.bytes} B` : `${(a.bytes / 1024).toFixed(0)} kB`} · {a.mime}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={isOpen ? "default" : "outline"}
-                            className="min-h-11 sm:min-h-9"
-                            onClick={() => setPreview(isOpen ? "" : a.stored_name)}
-                          >
-                            {isOpen ? "Hide preview" : "Preview"}
-                          </Button>
-                          <Button asChild type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-9">
-                            <a href={`/api/attachments/${a.stored_name}`} target="_blank" rel="noreferrer">
-                              Open tab
-                            </a>
-                          </Button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {previewFile && (
-                  <div className="mt-3 overflow-hidden rounded-md border bg-card">
-                    <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                      <span className="min-w-0 truncate pr-2">Preview: {previewFile.original_name}</span>
-                      <Button type="button" size="sm" variant="ghost" className="min-h-11 shrink-0 px-3 sm:min-h-8 sm:px-2" onClick={() => setPreview("")}>
-                        Close
-                      </Button>
-                    </div>
-                    {previewFile.mime === "application/pdf" ? (
-                      <iframe
-                        title={`Preview of ${previewFile.original_name}`}
-                        src={`/api/attachments/${previewFile.stored_name}`}
-                        className="h-96 w-full"
-                      />
-                    ) : (
-                      <img
-                        src={`/api/attachments/${previewFile.stored_name}`}
-                        alt={previewFile.original_name}
-                        className="max-h-96 w-full object-contain p-2"
-                      />
-                    )}
+      <div className="grid items-start gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-8">
+          <Card>
+            <CardHeader className="px-6">
+              <CardTitle>Details &amp; attachments</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-6 px-6">
+              <dl className="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                {[
+                  ["Received", doc.received_date],
+                  ["Date of letter", doc.date_of_letter ?? "not recorded"],
+                  ["Due", doc.due_date ?? "no due date"],
+                  ["From", doc.sender_name ?? "unknown office"],
+                  ["Registered by", doc.registered_by_name],
+                  ["Registered at", manilaStamp(doc.created_at_utc).slice(0, 10)],
+                ].map(([k, v]) => (
+                  <div key={k as string}>
+                    <dt className="text-xs font-medium text-muted-foreground">{k}</dt>
+                    <dd className="mt-0.5 tabular-nums">{v}</dd>
                   </div>
-                )}
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  Files can be opened only by people who can open this record.
-                </p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="px-6">
-            <CardTitle>Actions</CardTitle>
-            <CardDescription>
-              What your role may do with this document while it is {doc.status}.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 px-6">
-            {notice && (
-              // No tinted fill behind error text: destructive red on the 5% tint measures
-              // 4.41:1, under the 4.5 AA bar. The border marks the box; the text sits on the
-              // canvas at full contrast (docs/04 measures the status colors against white).
-              <p className="rounded-md border border-destructive/40 bg-card px-3 py-2 text-sm text-destructive" role="alert">
-                {notice}
-              </p>
-            )}
-
-            {actions.length === 0 ? (
-              <p className="rounded-md border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
-                No action is available to your role while this document is {doc.status}.
-                {pendingHolders.length > 0 ? ` Waiting on ${pendingHolders.join(", ")}.` : ""}
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-3">
-                {actions.map((a) => (
-                  <ActionButton
-                    key={a.action + a.to}
-                    action={a}
-                    offices={offices}
-                    busy={pending === a.action}
-                    onRun={(input) => run(a, input)}
-                  />
                 ))}
+              </dl>
+
+              {doc.description && (
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-muted-foreground">Description</p>
+                  <p className="text-sm">{doc.description}</p>
+                </div>
+              )}
+
+              {tags.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">Tags</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {tags.map((t) => (
+                      <a
+                        key={t}
+                        href={`#/documents?view=all&tag=${encodeURIComponent(t)}`}
+                        className="rounded-md border bg-muted/40 px-2.5 py-1 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {t}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {attachments.length > 0 && (
+                <div className="space-y-2 border-t pt-5">
+                  <p className="text-sm font-medium">Attachments</p>
+                  <ul className="space-y-2 text-sm">
+                    {attachments.map((a) => {
+                      const isOpen = activePreview === a.stored_name;
+                      return (
+                        <li key={a.stored_name} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
+                          <div className="min-w-0">
+                            <span className="font-medium">{a.original_name}</span>{" "}
+                            <span className="tabular-nums text-xs text-muted-foreground">
+                              {a.bytes < 1024 ? `${a.bytes} B` : `${(a.bytes / 1024).toFixed(0)} kB`} · {a.mime}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={isOpen ? "default" : "outline"}
+                              className="min-h-11 sm:min-h-9"
+                              onClick={() => setPreview(isOpen ? "" : a.stored_name)}
+                            >
+                              {isOpen ? "Hide preview" : "Preview"}
+                            </Button>
+                            <Button asChild type="button" size="sm" variant="outline" className="min-h-11 sm:min-h-9">
+                              <a href={`/api/attachments/${a.stored_name}`} target="_blank" rel="noreferrer">
+                                Open tab
+                              </a>
+                            </Button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {previewFile && (
+                    <div className="mt-3 overflow-hidden rounded-md border bg-card">
+                      <div className="flex items-center justify-between border-b bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                        <span className="min-w-0 truncate pr-2">Preview: {previewFile.original_name}</span>
+                        <Button type="button" size="sm" variant="ghost" className="min-h-11 shrink-0 px-3 sm:min-h-8 sm:px-2" onClick={() => setPreview("")}>
+                          Close
+                        </Button>
+                      </div>
+                      {previewFile.mime === "application/pdf" ? (
+                        <iframe
+                          title={`Preview of ${previewFile.original_name}`}
+                          src={`/api/attachments/${previewFile.stored_name}`}
+                          className="h-96 w-full"
+                        />
+                      ) : (
+                        <img
+                          src={`/api/attachments/${previewFile.stored_name}`}
+                          alt={previewFile.original_name}
+                          className="max-h-96 w-full object-contain p-2"
+                        />
+                      )}
+                    </div>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Files can be opened only by people who can open this record.
+                  </p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="px-6">
+              <CardTitle>Actions</CardTitle>
+              <CardDescription>
+                What your role may do with this document while it is {doc.status}.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 px-6">
+              {notice && (
+                // No tinted fill behind error text: destructive red on the 5% tint measures
+                // 4.41:1, under the 4.5 AA bar. The border marks the box; the text sits on the
+                // canvas at full contrast (docs/04 measures the status colors against white).
+                <p className="rounded-md border border-destructive/40 bg-card px-3 py-2 text-sm text-destructive" role="alert">
+                  {notice}
+                </p>
+              )}
+
+              {myPendingOffice && (
+                <OfficeResponseBox
+                  code={doc.doc_code}
+                  officeName={myPendingOffice.office}
+                  hasRoleActions={actions.length > 0}
+                  disabled={pending !== null}
+                  onDone={load}
+                  onError={setNotice}
+                />
+              )}
+
+              {actions.length === 0 && !myPendingOffice ? (
+                <p className="rounded-md border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+                  No action is available to your role while this document is {doc.status}.
+                  {pendingHolders.length > 0 ? ` Waiting on ${pendingHolders.join(", ")}.` : ""}
+                </p>
+              ) : actions.length > 0 ? (
+                <div className="flex flex-wrap gap-3">
+                  {actions.map((a) => (
+                    <ActionButton
+                      key={a.action + a.to}
+                      action={a}
+                      offices={offices}
+                      busy={pending === a.action}
+                      onRun={(input) => run(a, input)}
+                    />
+                  ))}
+                </div>
+              ) : null}
+
+              {canEdit && <EditFields doc={doc} onSaved={load} />}
+
+              {canAttachMore && <AttachMore code={doc.doc_code} onSaved={load} />}
+
+              {["R2", "R6"].includes(user.role) && doc.is_withdrawn === 0 && (
+                <WithdrawButton code={doc.doc_code} onDone={load} />
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="lg:col-span-4">
+          <Card>
+            <CardHeader className="px-6">
+              <CardTitle>QR code</CardTitle>
+              <CardDescription>
+                Scanning this label opens this record after sign-in. Scanning grants no access on its own.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col items-center space-y-4 px-6">
+              <div className="inline-flex flex-col items-center rounded-md border bg-card p-3">
+                <img
+                  src={`/api/documents/${doc.doc_code}/qr.png`}
+                  alt={`QR code for ${doc.doc_code}`}
+                  width={200}
+                  height={200}
+                />
+                <span className="mt-2 font-mono text-xs text-muted-foreground">{doc.doc_code}</span>
               </div>
-            )}
-
-            {canEdit && <EditFields doc={doc} onSaved={load} />}
-
-            {canAttachMore && <AttachMore code={doc.doc_code} onSaved={load} />}
-
-            {["R2", "R6"].includes(user.role) && doc.is_withdrawn === 0 && (
-              <WithdrawButton code={doc.doc_code} onDone={load} />
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="space-y-6 lg:col-span-4">
-        <Card>
-          <CardHeader className="px-6">
-            <CardTitle>QR code</CardTitle>
-            <CardDescription>
-              Scanning this label opens this record after sign-in. Scanning grants no access on its own.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col items-center space-y-4 px-6">
-            <div className="inline-flex flex-col items-center rounded-md border bg-card p-3">
-              <img
-                src={`/api/documents/${doc.doc_code}/qr.png`}
-                alt={`QR code for ${doc.doc_code}`}
-                width={200}
-                height={200}
-              />
-              <span className="mt-2 font-mono text-xs text-muted-foreground">{doc.doc_code}</span>
-            </div>
-            <div className="flex w-full flex-wrap justify-center gap-2">
-              <Button asChild variant="outline" className="min-h-11">
-                <a href={`/api/documents/${doc.doc_code}/label`} target="_blank" rel="noreferrer">
-                  Print QR label
-                </a>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-11"
-                onClick={async () => {
-                  try {
-                    if (navigator.clipboard?.writeText) {
-                      await navigator.clipboard.writeText(doc.doc_code);
-                    } else {
-                      const el = document.createElement("textarea");
-                      el.value = doc.doc_code;
-                      el.setAttribute("readonly", "");
-                      el.style.position = "fixed";
-                      el.style.opacity = "0";
-                      document.body.appendChild(el);
-                      el.select();
-                      const ok = document.execCommand("copy");
-                      document.body.removeChild(el);
-                      if (!ok) throw new Error("copy unavailable");
+              <div className="flex w-full flex-wrap justify-center gap-2">
+                <Button asChild variant="outline" className="min-h-11">
+                  <a href={`/api/documents/${doc.doc_code}/label`} target="_blank" rel="noreferrer">
+                    Print QR label
+                  </a>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={async () => {
+                    try {
+                      if (navigator.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(doc.doc_code);
+                      } else {
+                        const el = document.createElement("textarea");
+                        el.value = doc.doc_code;
+                        el.setAttribute("readonly", "");
+                        el.style.position = "fixed";
+                        el.style.opacity = "0";
+                        document.body.appendChild(el);
+                        el.select();
+                        const ok = document.execCommand("copy");
+                        document.body.removeChild(el);
+                        if (!ok) throw new Error("copy unavailable");
+                      }
+                      setCopied("copied");
+                    } catch {
+                      setCopied("unsupported");
                     }
-                    setCopied("copied");
-                  } catch {
-                    setCopied("unsupported");
-                  }
-                  setTimeout(() => setCopied("idle"), 2000);
-                }}
-              >
-                {copied === "copied" ? "Copied" : copied === "unsupported" ? "Select code above" : "Copy code"}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="px-6">
-            <CardTitle>Routing history</CardTitle>
-            <CardDescription>Every movement of this document, oldest first.</CardDescription>
-          </CardHeader>
-          <CardContent className="px-6">
-            <ol className="space-y-3 border-l-2 border-border pl-3.5 text-sm">
-              {history.map((h, i) => (
-                <li key={`${h.acted_at_utc}-${i}`} className="space-y-0.5">
-                  <p className="font-medium">
-                    {h.from_status ? `${h.from_status} → ${h.to_status}` : h.to_status}
-                  </p>
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    {manilaStamp(h.acted_at_utc)} · by {h.actor}
-                  </p>
-                  {h.remarks && <p className="text-xs text-muted-foreground">{h.remarks}</p>}
-                </li>
-              ))}
-            </ol>
-          </CardContent>
-        </Card>
+                    setTimeout(() => setCopied("idle"), 2000);
+                  }}
+                >
+                  {copied === "copied" ? "Copied" : copied === "unsupported" ? "Select code above" : "Copy code"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   );
@@ -547,6 +578,94 @@ function ActionButton({
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+function OfficeResponseBox({
+  code,
+  officeName,
+  hasRoleActions,
+  disabled,
+  onDone,
+  onError,
+}: {
+  code: string;
+  officeName: string;
+  hasRoleActions: boolean;
+  disabled: boolean;
+  onDone: () => void;
+  onError: (msg: string | null) => void;
+}) {
+  const [remarks, setRemarks] = useState("");
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<"acted" | "noted" | "returned" | null>(null);
+  const remarksRef = useRef<HTMLTextAreaElement>(null);
+
+  async function submit(response: "acted" | "noted" | "returned") {
+    if (response === "returned" && remarks.trim().length === 0) {
+      setReasonError("Enter a reason before returning this document.");
+      remarksRef.current?.focus();
+      return;
+    }
+    setReasonError(null);
+    onError(null);
+    setSaving(response);
+    try {
+      await respondDocument(code, { response, remarks: remarks.trim() || undefined });
+      setRemarks("");
+      onDone();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Could not record your office response.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  const busy = disabled || saving !== null;
+
+  return (
+    <div className={hasRoleActions ? "space-y-3 border-b pb-4" : "space-y-3"}>
+      <div>
+        <p className="text-sm font-medium">Assigned office action ({officeName})</p>
+        <p className="text-xs text-muted-foreground">
+          Record your office&apos;s completion or acknowledgement, or return the document for revision.
+        </p>
+      </div>
+      <div className="space-y-1.5">
+        <label htmlFor="office-remarks" className="block text-sm">
+          Remarks (optional for Mark acted / Acknowledge; required for Return)
+        </label>
+        <textarea
+          ref={remarksRef}
+          id="office-remarks"
+          rows={2}
+          className={cn(field, "min-h-16")}
+          value={remarks}
+          aria-invalid={reasonError ? "true" : undefined}
+          aria-describedby={reasonError ? "office-remarks-error" : undefined}
+          onChange={(e) => {
+            setRemarks(e.target.value);
+            if (reasonError) setReasonError(null);
+          }}
+        />
+        {reasonError && (
+          <p id="office-remarks-error" role="alert" className="text-xs text-destructive">
+            {reasonError}
+          </p>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" className="min-h-11" disabled={busy} onClick={() => void submit("acted")}>
+          {saving === "acted" ? "Saving" : "Mark acted"}
+        </Button>
+        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void submit("noted")}>
+          {saving === "noted" ? "Saving" : "Acknowledge"}
+        </Button>
+        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void submit("returned")}>
+          {saving === "returned" ? "Returning" : "Return"}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -757,5 +876,236 @@ function WithdrawButton({ code, onDone }: { code: string; onDone: () => void }) 
       )}
       {error && <p className="text-sm text-destructive">{error}</p>}
     </div>
+  );
+}
+
+const TRACK_STAGE_INDEX: Record<string, { step: number; stopped: boolean }> = {
+  logged: { step: 0, stopped: false },
+  pending: { step: 1, stopped: false },
+  endorsed: { step: 1, stopped: false },
+  returned: { step: 1, stopped: false },
+  approved: { step: 2, stopped: false },
+  disapproved: { step: 2, stopped: true },
+  cancelled: { step: 2, stopped: true },
+  released: { step: 3, stopped: false },
+  closed: { step: 4, stopped: false },
+  archived: { step: 4, stopped: false },
+};
+
+function trackingSummary(status: string, pendingHolders: string[], recipientsCount: number): string {
+  switch (status) {
+    case "logged":
+      return "Registered. Waiting for a Record Officer to route this document to an office.";
+    case "pending":
+      return pendingHolders.length > 0
+        ? `In review. Waiting on ${pendingHolders.join(", ")} (or Director decision).`
+        : recipientsCount > 0
+          ? "All assigned offices have responded. Waiting for Provincial Head endorsement or Director decision."
+          : "In review. Waiting for Provincial Head endorsement or Director decision.";
+    case "endorsed":
+      return pendingHolders.length > 0
+        ? `Endorsed and waiting on ${pendingHolders.join(", ")} or Director decision.`
+        : "Endorsed and waiting for Director decision.";
+    case "returned":
+      return "Returned for revision. Waiting for a Record Officer to update and re-route.";
+    case "approved":
+      return "Approved. Waiting for a Record Officer to release or archive.";
+    case "disapproved":
+      return "Disapproved. No further routing or approval applies.";
+    case "cancelled":
+      return "Cancelled. No further action applies.";
+    case "released":
+      return "Released from the office. Waiting for a Record Officer to mark Closed.";
+    case "closed":
+      return "Closed. Document tracking is complete.";
+    case "archived":
+      return "Approved and archived. Document tracking is complete.";
+    default:
+      return `Current status: ${status}.`;
+  }
+}
+
+function TrackingProgress({ status }: { status: string }) {
+  const { step, stopped } = TRACK_STAGE_INDEX[status] ?? { step: 0, stopped: false };
+  const reviewSub =
+    status === "endorsed" ? "Endorsed" : status === "returned" ? "Returned" : "In review";
+  const decisionLabel =
+    status === "disapproved"
+      ? "Disapproved"
+      : status === "cancelled"
+        ? "Cancelled"
+        : status === "approved" || step > 2
+          ? "Approved"
+          : "Decision";
+  const finalLabel = status === "archived" ? "Archived" : "Closed";
+
+  const stages = [
+    { label: "Registered", hint: "Logged" },
+    { label: reviewSub, hint: "Office action" },
+    { label: decisionLabel, hint: "Director" },
+    { label: "Released", hint: "Outgoing" },
+    { label: finalLabel, hint: "Complete" },
+  ];
+
+  return (
+    <section aria-label="Document tracking progress">
+      <ol className="grid grid-cols-1 gap-3 sm:grid-cols-5 sm:gap-0">
+        {stages.map((s, idx) => {
+          const isComplete = !stopped && (idx < step || (idx === 4 && step === 4));
+          const isStoppedHere = stopped && idx === step;
+          const isCurrent = !stopped && idx === step && !(idx === 4 && step === 4);
+          const lineDone = !stopped && idx < step;
+
+          const badgeClass = isStoppedHere
+            ? "bg-destructive text-white"
+            : isComplete
+              ? "bg-approved text-white"
+              : isCurrent
+                ? "bg-primary text-primary-foreground"
+                : "border bg-card text-muted-foreground";
+
+          const marker = isStoppedHere ? "✕" : isComplete ? "✓" : String(idx + 1);
+
+          return (
+            <li
+              key={s.label}
+              aria-current={isCurrent || isStoppedHere ? "step" : undefined}
+              className="relative flex items-center gap-3 sm:flex-col sm:items-center sm:text-center"
+            >
+              {idx < stages.length - 1 && (
+                <span
+                  aria-hidden
+                  className={
+                    "hidden h-0.5 sm:block sm:absolute sm:left-1/2 sm:top-3.5 sm:w-full " +
+                    (lineDone ? "bg-approved" : "bg-border")
+                  }
+                />
+              )}
+              <span
+                aria-hidden
+                className={`relative z-10 grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold ${badgeClass}`}
+              >
+                {marker}
+              </span>
+              <span className="min-w-0">
+                <span className={"block text-xs " + (isCurrent || isStoppedHere ? "font-semibold text-foreground" : "font-medium")}>
+                  {s.label}
+                </span>
+                <span className="block text-[11px] text-muted-foreground">
+                  {isStoppedHere ? "Stopped" : isComplete ? "Done" : isCurrent ? "Current" : s.hint}
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function describeTimelineEvent(h: DocumentDetail["history"][number]): { title: string; detail: string | null } {
+  const from = h.from_status;
+  const to = h.to_status;
+  if (from === to) {
+    return {
+      title: h.from_office ? `Office response (${h.from_office})` : "Office response",
+      detail: null,
+    };
+  }
+  if (from === "logged" && to === "pending") {
+    return {
+      title: h.to_office ? `Routed to ${h.to_office}` : "Routed to assigned office",
+      detail: h.from_office ? `From ${h.from_office}` : null,
+    };
+  }
+  if (to === "endorsed") {
+    return {
+      title: h.to_office ? `Endorsed to ${h.to_office}` : "Endorsed",
+      detail: h.from_office ? `From ${h.from_office}` : null,
+    };
+  }
+  if (to === "returned") {
+    return {
+      title: h.from_office ? `Returned by ${h.from_office}` : "Returned for revision",
+      detail: null,
+    };
+  }
+  if (from === "returned" && to === "pending") {
+    return { title: "Re-routed to assigned offices", detail: null };
+  }
+  if (to === "approved") return { title: "Approved", detail: null };
+  if (to === "disapproved") return { title: "Disapproved", detail: null };
+  if (to === "released") return { title: "Released", detail: null };
+  if (to === "closed") return { title: "Closed", detail: null };
+  if (to === "archived") return { title: "Archived", detail: null };
+  if (to === "cancelled") return { title: "Cancelled", detail: null };
+  return { title: from ? `${from} -> ${to}` : to, detail: null };
+}
+
+function TrackingTimeline({
+  doc,
+  history,
+}: {
+  doc: DocumentDetail;
+  history: DocumentDetail["history"];
+}) {
+  const events = [
+    ...[...history].reverse().map((h) => {
+      const desc = describeTimelineEvent(h);
+      return {
+        title: desc.title,
+        detail: desc.detail,
+        stamp: h.acted_at_utc,
+        actor: h.actor,
+        role: ROLE_NAMES[h.actor_role] ?? h.actor_role,
+        remarks: h.remarks,
+        status: h.to_status,
+      };
+    }),
+    {
+      title: "Registered",
+      detail: doc.sender_name ? `From ${doc.sender_name}` : null,
+      stamp: doc.created_at_utc,
+      actor: doc.registered_by_name,
+      role: "Record Officer",
+      remarks: null,
+      status: "logged",
+    },
+  ];
+
+  return (
+    <ol className="relative space-y-4 border-l-2 border-border pl-4 text-sm">
+      {events.map((ev, i) => {
+        const isLatest = i === 0;
+        const dotColor = !isLatest
+          ? "bg-border"
+          : ev.status === "disapproved" || ev.status === "cancelled"
+            ? "bg-destructive"
+            : ev.status === "approved" || ev.status === "released" || ev.status === "closed" || ev.status === "archived"
+              ? "bg-approved"
+              : "bg-primary";
+        return (
+          <li key={`${ev.stamp}-${ev.title}-${i}`} className="relative space-y-0.5">
+            <span
+              aria-hidden
+              className={`absolute -left-[21px] top-1.5 size-2.5 rounded-full ring-4 ring-card ${dotColor}`}
+            />
+            <p className={isLatest ? "font-semibold text-foreground" : "font-medium text-foreground/90"}>
+              {ev.title}
+            </p>
+            {ev.detail && <p className="text-xs text-muted-foreground">{ev.detail}</p>}
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {manilaStamp(ev.stamp)} · by {ev.actor}
+              {ev.role ? ` (${ev.role})` : ""}
+            </p>
+            {ev.remarks && (
+              <p className="rounded border bg-muted/30 px-2 py-1 text-xs text-foreground">
+                {ev.remarks}
+              </p>
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 }

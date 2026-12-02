@@ -8,6 +8,8 @@ export interface SessionUser {
   full_name: string;
   role: string;
   office_id: number | null;
+  office: string | null;
+  avatar_url: string | null;
   is_active: number;
 }
 
@@ -57,14 +59,17 @@ export function validateSession(
   if (!token) return null;
   const row = db
     .query<
-      { id: string; user_id: number; last_activity_at_utc: string } & SessionUser & {
+      { id: string; user_id: number; last_activity_at_utc: string; avatar_name: string | null } & SessionUser & {
         is_locked_until: string | null;
       },
       [string]
     >(
       `SELECT s.id, s.user_id, s.last_activity_at_utc,
-              u.username, u.full_name, u.role, u.office_id, u.is_active, u.is_locked_until
-       FROM sessions s JOIN users u ON u.id = s.user_id
+              u.username, u.full_name, u.role, u.office_id, o.name AS office,
+              u.avatar_name, u.is_active, u.is_locked_until
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       LEFT JOIN offices o ON o.id = u.office_id
        WHERE s.id = ?`,
     )
     .get(hashToken(token));
@@ -86,6 +91,8 @@ export function validateSession(
     full_name: row.full_name,
     role: row.role,
     office_id: row.office_id,
+    office: row.office ?? null,
+    avatar_url: row.avatar_name ? `/api/avatars/${row.avatar_name}` : null,
     is_active: row.is_active,
   };
 }

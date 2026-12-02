@@ -66,7 +66,6 @@ class ScreenErrorBoundary extends Component<
 
 export default function App() {
   const [session, setSession] = useState<SessionUser | null | undefined>(undefined);
-  const [prefillUsername, setPrefillUsername] = useState("");
   const route = useRoute();
   const check = useCallback(async () => {
     try {
@@ -104,15 +103,7 @@ export default function App() {
   }
 
   if (session === null) {
-    return (
-      <Login
-        initialUsername={prefillUsername}
-        onSignedIn={() => {
-          setPrefillUsername("");
-          void check();
-        }}
-      />
-    );
+    return <Login onSignedIn={() => void check()} />;
   }
 
   // Rebuilt in nav-table order so an href and the active location compare equal.
@@ -171,20 +162,13 @@ export default function App() {
         ) : route.path === "/notifications" ? (
           <Notifications />
         ) : route.path === "/users" ? (
-          <Users
-            currentUserId={session.id}
-            onSwitchAccount={() => void check()}
-            onPrefillLogin={(username) => {
-              setPrefillUsername(username);
-              setSession(null);
-            }}
-          />
+          <Users currentUserId={session.id} />
         ) : route.path === "/maintenance" ? (
           <Maintenance />
         ) : route.path === "/audit" ? (
           <Audit />
         ) : route.path === "/account" ? (
-          <Account user={session} />
+          <Account user={session} onProfileUpdated={() => void check()} />
         ) : (
           <Card>
             <CardHeader>

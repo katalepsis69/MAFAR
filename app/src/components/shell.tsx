@@ -313,12 +313,20 @@ export function Shell({
                 setAccountOpen((v) => !v);
               }}
             >
-              <span
-                aria-hidden
-                className="grid size-7 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
-              >
-                {initials}
-              </span>
+              {user.avatar_url ? (
+                <img
+                  src={user.avatar_url}
+                  alt=""
+                  className="size-7 rounded-full object-cover outline-1 -outline-offset-1 outline-black/10"
+                />
+              ) : (
+                <span
+                  aria-hidden
+                  className="grid size-7 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
+                >
+                  {initials}
+                </span>
+              )}
             </Button>
 
             {accountOpen && (
@@ -326,11 +334,30 @@ export function Shell({
                 aria-label="My account"
                 className="fixed inset-x-4 top-16 z-20 overflow-hidden rounded-md border bg-card shadow-lg overscroll-contain sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-72"
               >
-                <div className="border-b px-3 py-2.5">
-                  <p className="text-sm font-semibold">{user.full_name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {ROLE_NAMES[user.role] ?? user.role} · {user.username}
-                  </p>
+                <div className="flex items-center gap-3 border-b px-3 py-2.5">
+                  {user.avatar_url ? (
+                    <img
+                      src={user.avatar_url}
+                      alt=""
+                      className="size-10 shrink-0 rounded-full object-cover outline-1 -outline-offset-1 outline-black/10"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden
+                      className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground"
+                    >
+                      {initials}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold">{user.full_name}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {ROLE_NAMES[user.role] ?? user.role} · {user.username}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                      {user.office ?? "No office assigned"}
+                    </p>
+                  </div>
                 </div>
                 <p className="px-3 py-3 text-xs text-muted-foreground">
                   Sessions end after 15 minutes without an action you took.
@@ -345,7 +372,7 @@ export function Shell({
                       go("/account");
                     }}
                   >
-                    Change password
+                    My account
                   </Button>
                 </div>
               </div>

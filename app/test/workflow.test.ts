@@ -178,6 +178,30 @@ describe("transition matrix (FR-WF-01 to 04, §4.4.1, criterion 4)", () => {
           WHERE d.doc_code = ? AND dr.office_id = 3`,
       ).get(code)!.n,
     ).toBe(1);
+
+    const detail = await call(dir, "GET", `/api/documents/${code}`);
+    expect(detail.status).toBe(200);
+    expect(detail.json.document.history).toMatchObject([
+      {
+        from_status: "logged",
+        to_status: "pending",
+        actor_role: "R1",
+        from_office: "Provincial Office, Maguindanao del Norte",
+        to_office: "MAFAR Shariff Sayk",
+      },
+      {
+        from_status: "pending",
+        to_status: "endorsed",
+        actor_role: "R5",
+        from_office: "Provincial Office, Maguindanao del Norte",
+        to_office: "Ministry, Finance Division",
+      },
+      {
+        from_status: "endorsed",
+        to_status: "approved",
+        actor_role: "R6",
+      },
+    ]);
   });
 
   test("return then re-route clears stale remarks, then release, close and archive are each legal only in order", async () => {
@@ -265,6 +289,74 @@ describe("actions offered to the UI (FR-WF-03, §7.7)", () => {
       remarks: "Should be blocked",
     });
     expect(trans.status).toBe(404);
+  });
+});
+
+describe("assigned office responses and extended workflow paths (FR-WF-05, §7.4)", () => {
+  test("assigned recipient office can mark acted, noted, or return with reason, and endorsed can be returned", async () => {
+    const code = await newDocument("Assigned office response");
+    const mo = await signIn("mo");
+    const prov = await signIn("prov");
+    const dir = await signIn("dir");
+    const ro = await signIn("ro");
+
+    // Assigned office (office 2 -> mo) records completion; document remains pending for chain approval.
+    const acted = await call(mo, "POST", `/api/documents/${code}/respond`, {
+      response: "acted",
+      remarks: "Field verification completed",
+    });
+    expect(acted.status).toBe(200);
+    expect(acted.json).toMatchObject({ doc_code: code, action_state: "acted", status: "pending" });
+
+    // Second response by same office is refused because it no longer owes action.
+    const repeat = await call(mo, "POST", `/api/documents/${code}/respond`, { response: "noted" });
+    expect(repeat.status).toBe(403);
+
+    // Non-assigned office (dir at office 3) cannot respond as recipient before being assigned.
+    const outsider = await call(dir, "POST", `/api/documents/${code}/respond`, { response: "acted" });
+    expect(outsider.status).toBe(403);
+
+    // Endorse to office 3, then return from endorsed (both R6 return and recipient return work).
+    const endorsed = await call(prov, "POST", `/api/documents/${code}/transition`, {
+      action: "endorse",
+      endorse_to_office_id: 3,
+    });
+    expect(endorsed.status).toBe(200);
+
+    // Recipient at office 3 returning without a reason is refused (422).
+    const badReturn = await call(dir, "POST", `/api/documents/${code}/respond`, { response: "returned" });
+    expect(badReturn.status).toBe(422);
+
+    // Recipient at office 3 returns with reason -> moves document status to returned so R1 can re-route or cancel.
+    const returned = await call(dir, "POST", `/api/documents/${code}/respond`, {
+      response: "returned",
+      remarks: "Attach signed endorsement sheet",
+    });
+    expect(returned.status).toBe(200);
+    expect(returned.json).toMatchObject({ doc_code: code, action_state: "returned", status: "returned" });
+
+    const cancelled = await call(ro, "POST", `/api/documents/${code}/transition`, {
+      action: "cancel",
+      remarks: "Withdrawn by requesting unit",
+    });
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.json).toMatchObject({ from: "returned", to: "cancelled" });
+  });
+
+  test("R6 can return an endorsed document directly", async () => {
+    const code = await newDocument("Endorsed return");
+    const prov = await signIn("prov");
+    const dir = await signIn("dir");
+    expect(
+      (await call(prov, "POST", `/api/documents/${code}/transition`, { action: "endorse", endorse_to_office_id: 3 }))
+        .status,
+    ).toBe(200);
+    const ret = await call(dir, "POST", `/api/documents/${code}/transition`, {
+      action: "return",
+      remarks: "Need revised attachments",
+    });
+    expect(ret.status).toBe(200);
+    expect(ret.json).toMatchObject({ from: "endorsed", to: "returned" });
   });
 });
 
@@ -492,6 +584,11 @@ describe("reports honour office scope (FR-AUTH-04, FR-RPT-04)", () => {
     expect(csv.status).toBe(200);
     expect(csv.text).toContain("'=HYLINK");
     expect(csv.text.split("\r\n")[0]).toContain("doc_code");
+
+    const xls = await call(cookie, "GET", "/api/reports/incoming?format=excel");
+    expect(xls.status).toBe(200);
+    expect(xls.text).toContain("<Workbook");
+    expect(xls.text).toContain("&apos;=HYLINK");
   });
 });
 
@@ -679,7 +776,57 @@ describe("administration (FR-ADM-01 to 04)", () => {
     // Restored, but the dead session stays dead: a fresh sign-in is required.
     expect((await call(victim, "GET", "/api/auth/me")).status).toBe(401);
     const fresh = await signIn("offmo", "a-long-enough-pass");
+    const me = await call(fresh, "GET", "/api/auth/me");
+    expect(me.status).toBe(200);
+    expect(me.json.office).toBe("MAFAR Shariff Sayk");
+
+    const badName = await call(fresh, "PATCH", "/api/account/profile", { full_name: "   " });
+    expect(badName.status).toBe(422);
+
+    const updated = await call(fresh, "PATCH", "/api/account/profile", { full_name: "Updated Officer" });
+    expect(updated.status).toBe(200);
+    expect(updated.json.full_name).toBe("Updated Officer");
+    expect((await call(fresh, "GET", "/api/auth/me")).json.full_name).toBe("Updated Officer");
+
+    // Avatar upload: rejects non-image bytes, accepts valid PNG, serves it, and removes it.
+    const badFd = new FormData();
+    badFd.set("avatar", new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "doc.pdf", { type: "application/pdf" }));
+    const badAvatar = await app.request(`${ORIGIN}/api/account/avatar`, {
+      method: "POST",
+      headers: { cookie: fresh, origin: ORIGIN },
+      body: badFd,
+    });
+    expect(badAvatar.status).toBe(422);
+
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    const okFd = new FormData();
+    okFd.set("avatar", new File([pngBytes], "me.png", { type: "image/png" }));
+    const okAvatar = await app.request(`${ORIGIN}/api/account/avatar`, {
+      method: "POST",
+      headers: { cookie: fresh, origin: ORIGIN },
+      body: okFd,
+    });
+    expect(okAvatar.status).toBe(200);
+    const { avatar_url } = (await okAvatar.json()) as { avatar_url: string };
+    expect(avatar_url).toMatch(/^\/api\/avatars\/[a-f0-9]{32}\.png$/);
+    expect((await call(fresh, "GET", "/api/auth/me")).json.avatar_url).toBe(avatar_url);
+    expect((await call(fresh, "GET", avatar_url)).status).toBe(200);
+
+    // Second sign-in creates another session; summary counts both and revoke-others signs out the other.
+    const second = await signIn("offmo", "a-long-enough-pass");
+    const sum = await call(fresh, "GET", "/api/account/summary");
+    expect(sum.status).toBe(200);
+    expect(sum.json.active_sessions).toBe(2);
+    expect(sum.json.recent_activity.length).toBeGreaterThan(0);
+
+    const revoked = await call(fresh, "POST", "/api/account/sessions/revoke-others", {});
+    expect(revoked.status).toBe(200);
+    expect(revoked.json.revoked).toBe(1);
+    expect((await call(second, "GET", "/api/auth/me")).status).toBe(401);
     expect((await call(fresh, "GET", "/api/auth/me")).status).toBe(200);
+
+    expect((await call(fresh, "DELETE", "/api/account/avatar")).status).toBe(200);
+    expect((await call(fresh, "GET", "/api/auth/me")).json.avatar_url).toBeNull();
 
     const actions = db
       .query<{ a: string }, [number]>(

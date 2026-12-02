@@ -5,6 +5,8 @@ import path from "node:path";
 import { createApp } from "../src/server/app";
 import { openDb } from "../src/server/db";
 import { findMafarPort, pickFreePort } from "../src/server/ports";
+import { readCreatedAccounts, rememberCreatedAccount } from "../src/shared/created-accounts";
+import { formatFullName, formatFullNameLive } from "../src/shared/names";
 
 let dbDir: string;
 let dbPath: string;
@@ -237,6 +239,83 @@ describe("self-service sign-up (Q-15)", () => {
     expect((await post(base)).status).toBe(409);
 
     expect((await post({ ...base, username: "third", office_id: 9999 })).status).toBe(422);
+    expect((await post({ ...base, username: "badrole", role: "R9" })).status).toBe(422);
+  });
+
+  test("allows choosing a valid role during signup", async () => {
+    const res = await app.request("http://localhost/api/auth/signup", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost" },
+      body: JSON.stringify({
+        username: "chosen_fin",
+        full_name: "Chosen Finance",
+        password: "correct horse battery",
+        office_id: officeId,
+        role: "R3",
+      }),
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { role: string };
+    expect(body.role).toBe("R3");
+
+    const row = db
+      .query<{ role: string }, [string]>("SELECT role FROM users WHERE username = ?")
+      .get("chosen_fin");
+    expect(row?.role).toBe("R3");
+  });
+
+  test("remembers created accounts in localStorage across reloads", () => {
+    const store = new Map<string, string>();
+    const prevLocal = (globalThis as { localStorage?: unknown }).localStorage;
+    const prevSession = (globalThis as { sessionStorage?: unknown }).sessionStorage;
+    (globalThis as { localStorage: unknown }).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+    (globalThis as { sessionStorage: unknown }).sessionStorage = {
+      getItem: () => null,
+      setItem: () => {},
+    };
+    try {
+      rememberCreatedAccount({ username: "chosen_fin", full_name: "Chosen Finance", role: "R3" });
+      expect(readCreatedAccounts()).toEqual([
+        { username: "chosen_fin", full_name: "Chosen Finance", role: "R3" },
+      ]);
+    } finally {
+      (globalThis as { localStorage?: unknown }).localStorage = prevLocal;
+      (globalThis as { sessionStorage?: unknown }).sessionStorage = prevSession;
+    }
+  });
+
+  test("formats single-case full names while preserving intentional mixed case", async () => {
+    expect(formatFullName("  omire   khalid ebrahim  ")).toBe("Omire Khalid Ebrahim");
+    expect(formatFullName("OMIRE KHALID EBRAHIM")).toBe("Omire Khalid Ebrahim");
+    expect(formatFullName("anne-marie  santos")).toBe("Anne-Marie Santos");
+    expect(formatFullName("Juan dela Cruz III")).toBe("Juan dela Cruz III");
+
+    expect(formatFullNameLive("omire ", "omire")).toBe("Omire ");
+    expect(formatFullNameLive("Omire khalid ", "Omire khalid")).toBe("Omire Khalid ");
+    expect(formatFullNameLive("Omire McDonald ", "Omire McDonald")).toBe("Omire McDonald ");
+    expect(formatFullNameLive("Omire ", "Omire  ")).toBe("Omire ");
+    expect(formatFullNameLive("omire khalid", "")).toBe("Omire Khalid");
+
+    const res = await app.request("http://localhost/api/auth/signup", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost" },
+      body: JSON.stringify({
+        username: "fmt_user",
+        full_name: "  omire   khalid ebrahim  ",
+        password: "correct horse battery",
+        office_id: officeId,
+      }),
+    });
+    expect(res.status).toBe(201);
+    const row = db
+      .query<{ full_name: string }, [string]>("SELECT full_name FROM users WHERE username = ?")
+      .get("fmt_user");
+    expect(row?.full_name).toBe("Omire Khalid Ebrahim");
   });
 });
 

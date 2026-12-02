@@ -549,12 +549,15 @@ export interface DocumentFields {
 }
 
 export type DocumentDetail = DocumentFields & {
-  recipients: { office: string; action_state: string; remarks: string | null }[];
+  recipients: { office_id: number; office: string; action_state: string; remarks: string | null }[];
   history: {
     from_status: string | null;
     to_status: string;
     acted_at_utc: string;
     actor: string;
+    actor_role: string;
+    from_office: string | null;
+    to_office: string | null;
     remarks: string | null;
   }[];
   attachments: { stored_name: string; original_name: string; mime: string; bytes: number }[];
@@ -595,16 +598,20 @@ export function getDocumentByCode(
 
   const id = doc.id;
   const recipients = db
-    .query<{ office: string; action_state: string; remarks: string | null }, [number]>(
-      `SELECT o.name AS office, dr.action_state, dr.remarks
+    .query<{ office_id: number; office: string; action_state: string; remarks: string | null }, [number]>(
+      `SELECT dr.office_id, o.name AS office, dr.action_state, dr.remarks
          FROM document_recipients dr JOIN offices o ON o.id = dr.office_id
         WHERE dr.document_id = ? ORDER BY o.name`,
     )
     .all(id);
   const history = db
     .query<DocumentDetail["history"][number], [number]>(
-      `SELECT r.from_status, r.to_status, r.acted_at_utc, u.full_name AS actor, r.remarks
-         FROM routing_logs r JOIN users u ON u.id = r.actor_user_id
+      `SELECT r.from_status, r.to_status, r.acted_at_utc, u.full_name AS actor, r.actor_role,
+              fo.name AS from_office, to_o.name AS to_office, r.remarks
+         FROM routing_logs r
+         JOIN users u ON u.id = r.actor_user_id
+         LEFT JOIN offices fo ON fo.id = r.from_office_id
+         LEFT JOIN offices to_o ON to_o.id = r.to_office_id
         WHERE r.document_id = ? ORDER BY r.acted_at_utc, r.id`,
     )
     .all(id);

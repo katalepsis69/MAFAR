@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync, unlinkSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024; // FR-DOC-01
+export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 
 type Detected = { mime: string; ext: string };
 
@@ -103,4 +104,47 @@ export function readStored(stored_name: string): Uint8Array | null {
   } catch {
     return null;
   }
+}
+
+const AVATAR_NAME = /^[a-f0-9]{32}\.(jpg|png)$/;
+
+/** Validate and store one profile picture (JPG or PNG only, max 2 MB) using magic bytes. */
+export async function storeAvatar(file: File): Promise<StoredFile> {
+  if (file.size > MAX_AVATAR_BYTES) {
+    throw new FileReject(
+      "size",
+      `"${file.name}" is ${(file.size / 1024 / 1024).toFixed(1)} MB. Profile photos must be 2 MB or smaller.`,
+    );
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const detected = detect(bytes);
+  if (!detected || (detected.ext !== "jpg" && detected.ext !== "png")) {
+    throw new FileReject("type", "Profile photos must be JPG or PNG.");
+  }
+  const stored_name = `${randomBytes(16).toString("hex")}.${detected.ext}`;
+  writeFileSync(path.join(filesDir(), stored_name), Buffer.from(bytes));
+  return {
+    stored_name,
+    original_name: file.name.slice(0, 255),
+    mime: detected.mime,
+    bytes: bytes.length,
+  };
+}
+
+/** Delete one previously stored file by opaque name if present. */
+export function disposeStoredName(stored_name: string | null | undefined): void {
+  if (!stored_name || !STORED_NAME.test(stored_name)) return;
+  try {
+    unlinkSync(path.join(filesDir(), stored_name));
+  } catch {
+    // Missing file on disk is harmless.
+  }
+}
+
+/** Read a stored avatar image (JPG/PNG only). */
+export function readAvatar(stored_name: string): { bytes: Uint8Array; mime: string } | null {
+  if (!AVATAR_NAME.test(stored_name)) return null;
+  const bytes = readStored(stored_name);
+  if (!bytes) return null;
+  return { bytes, mime: stored_name.endsWith(".png") ? "image/png" : "image/jpeg" };
 }

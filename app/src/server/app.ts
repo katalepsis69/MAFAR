@@ -9,6 +9,8 @@ import { registerWorkflowRoutes } from "./workflow.api";
 import { registerNotificationRoutes } from "./notify.api";
 import { registerReportRoutes } from "./reports.api";
 import { registerAdminRoutes } from "./admin.api";
+import { ROLES } from "./admin";
+import { formatFullName } from "../shared/names";
 import { appendAudit } from "./audit";
 import { clientIp } from "./net";
 import { parseUtc } from "./time";
@@ -162,10 +164,9 @@ export function createApp(db: Database) {
     return c.json(session);
   });
 
-  // Self-service sign-up (Q-15). Anyone may create an account for themselves, but only in
-  // the office-scoped Municipal Officer role: the other five carry records, IT or approval
-  // powers, and a public form must not be a way to grant them. IT Personnel can still
-  // change the role afterwards under FR-ADM-01.
+  // Self-service sign-up (Q-15). Users pick their role and open office on creation;
+  // defaults to R4 when omitted so programmatic callers without a role stay Municipal Officer.
+  // IT Personnel can still adjust role and office afterwards under FR-ADM-01.
   app.get("/api/auth/offices", (c) =>
     c.json(
       db
@@ -186,9 +187,13 @@ export function createApp(db: Database) {
       return c.json({ error: "username, full name, password and office are all required" }, 400);
     }
     const username = body.username.trim();
-    const fullName = body.full_name.trim();
+    const fullName = formatFullName(body.full_name);
+    const role = typeof body.role === "string" ? body.role.trim() : "R4";
     if (!username || !fullName) {
       return c.json({ error: "Username and full name are both required." }, 422);
+    }
+    if (!ROLES.includes(role as (typeof ROLES)[number])) {
+      return c.json({ error: "Pick a valid role from the list." }, 422);
     }
     if (body.password.length < 10) {
       // Same minimum the admin-created path enforces, so a self-made account is not a
@@ -207,11 +212,11 @@ export function createApp(db: Database) {
     try {
       id = (
         db
-          .query<{ id: number }, [string, string, string, number]>(
+          .query<{ id: number }, [string, string, string, string, number]>(
             `INSERT INTO users (username, full_name, password_hash, role, office_id)
-             VALUES (?, ?, ?, 'R4', ?) RETURNING id`,
+             VALUES (?, ?, ?, ?, ?) RETURNING id`,
           )
-          .get(username, fullName, hash, body.office_id)!
+          .get(username, fullName, hash, role, body.office_id)!
       ).id;
     } catch (e) {
       if (String(e).includes("UNIQUE")) {
@@ -223,16 +228,16 @@ export function createApp(db: Database) {
     appendAudit(db, {
       session_id: null,
       user_id: id,
-      role_snapshot: "R4",
+      role_snapshot: role,
       action_type: "ACCOUNT_SIGNUP",
       entity: "users",
       entity_id: id,
-      new: { username, role: "R4", office_id: body.office_id },
+      new: { username, role, office_id: body.office_id },
       ip: clientIp(c),
       user_agent: c.req.header("user-agent") ?? null,
       success: true,
     });
-    return c.json({ ok: true, id, username }, 201);
+    return c.json({ ok: true, id, username, role }, 201);
   });
 
   registerDocumentRoutes(app);

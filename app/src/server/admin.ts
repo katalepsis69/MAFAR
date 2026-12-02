@@ -5,8 +5,10 @@ import type { Database } from "bun:sqlite";
 import type { SessionUser } from "./sessions";
 import { appendAudit } from "./audit";
 import { retagDocumentsOfOffice } from "./documents";
-import { filesDir } from "./files";
+import { disposeStoredName, filesDir, FileReject, storeAvatar } from "./files";
 import { sessionIdOf } from "./sessions";
+import { parseUtc } from "./time";
+import { formatFullName } from "../shared/names";
 
 export class AdminReject extends Error {
   readonly status: number;
@@ -17,7 +19,7 @@ export class AdminReject extends Error {
   }
 }
 
-const ROLES = ["R1", "R2", "R3", "R4", "R5", "R6"] as const;
+export const ROLES = ["R1", "R2", "R3", "R4", "R5", "R6"] as const;
 
 /** Accounts with their office and lock state (FR-ADM-01, S-10). */
 export function listAccounts(db: Database) {
@@ -40,7 +42,8 @@ export async function createAccount(
   if (!ROLES.includes(input.role as (typeof ROLES)[number])) {
     throw new AdminReject(422, `Role must be one of ${ROLES.join(", ")} (FR-AUTH-02).`);
   }
-  if (!input.username?.trim() || !input.full_name?.trim()) {
+  const cleanFullName = formatFullName(input.full_name ?? "");
+  if (!input.username?.trim() || !cleanFullName) {
     throw new AdminReject(422, "Username and full name are both required.");
   }
   if (input.password.length < 10) {
@@ -63,7 +66,7 @@ export async function createAccount(
           `INSERT INTO users (username, full_name, password_hash, role, office_id)
            VALUES (?, ?, ?, ?, ?) RETURNING id`,
         )
-        .get(input.username.trim(), input.full_name.trim(), hash, input.role, input.office_id)!
+        .get(input.username.trim(), cleanFullName, hash, input.role, input.office_id)!
     ).id;
   } catch (e) {
     if (String(e).includes("UNIQUE")) throw new AdminReject(409, `The username "${input.username}" is taken.`);
@@ -216,6 +219,185 @@ export async function changeOwnPassword(
     user_agent: ctx.user_agent,
   });
   return { ok: true };
+}
+
+/** Update the signed-in user's own display name. Role and office stay IT-managed (FR-AUTH-02). */
+export function updateOwnProfile(
+  db: Database,
+  actor: SessionUser,
+  fullName: string,
+  ctx: { ip: string | null; user_agent: string | null; token: string | undefined },
+): { ok: true; full_name: string } {
+  const clean = formatFullName(fullName);
+  if (!clean) throw new AdminReject(422, "Full name is required.");
+  if (clean.length > 120) throw new AdminReject(422, "Full name must be 120 characters or fewer.");
+
+  db.query("UPDATE users SET full_name = ? WHERE id = ?").run(clean, actor.id);
+  appendAudit(db, {
+    session_id: sessionIdOf(ctx.token),
+    user_id: actor.id,
+    role_snapshot: actor.role,
+    action_type: "PROFILE_UPDATE",
+    entity: "users",
+    entity_id: actor.id,
+    old: { full_name: actor.full_name },
+    new: { full_name: clean },
+    ip: ctx.ip,
+    user_agent: ctx.user_agent,
+  });
+  return { ok: true, full_name: clean };
+}
+
+/** Upload or replace the signed-in user's own profile photo (JPG/PNG, max 2 MB). */
+export async function setOwnAvatar(
+  db: Database,
+  actor: SessionUser,
+  file: File,
+  ctx: { ip: string | null; user_agent: string | null; token: string | undefined },
+): Promise<{ ok: true; avatar_url: string }> {
+  let stored;
+  try {
+    stored = await storeAvatar(file);
+  } catch (e) {
+    if (e instanceof FileReject) throw new AdminReject(422, e.message);
+    throw e;
+  }
+
+  const prev = db
+    .query<{ avatar_name: string | null }, [number]>("SELECT avatar_name FROM users WHERE id = ?")
+    .get(actor.id)?.avatar_name;
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.query("UPDATE users SET avatar_name = ? WHERE id = ?").run(stored.stored_name, actor.id);
+    appendAudit(db, {
+      session_id: sessionIdOf(ctx.token),
+      user_id: actor.id,
+      role_snapshot: actor.role,
+      action_type: "AVATAR_UPDATE",
+      entity: "users",
+      entity_id: actor.id,
+      old: prev ? { avatar_name: prev } : null,
+      new: { avatar_name: stored.stored_name, bytes: stored.bytes },
+      ip: ctx.ip,
+      user_agent: ctx.user_agent,
+    });
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    disposeStoredName(stored.stored_name);
+    throw e;
+  }
+
+  if (prev && prev !== stored.stored_name) disposeStoredName(prev);
+  return { ok: true, avatar_url: `/api/avatars/${stored.stored_name}` };
+}
+
+/** Remove the signed-in user's own profile photo. */
+export function removeOwnAvatar(
+  db: Database,
+  actor: SessionUser,
+  ctx: { ip: string | null; user_agent: string | null; token: string | undefined },
+): { ok: true } {
+  const prev = db
+    .query<{ avatar_name: string | null }, [number]>("SELECT avatar_name FROM users WHERE id = ?")
+    .get(actor.id)?.avatar_name;
+  if (!prev) return { ok: true };
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.query("UPDATE users SET avatar_name = NULL WHERE id = ?").run(actor.id);
+    appendAudit(db, {
+      session_id: sessionIdOf(ctx.token),
+      user_id: actor.id,
+      role_snapshot: actor.role,
+      action_type: "AVATAR_REMOVE",
+      entity: "users",
+      entity_id: actor.id,
+      old: { avatar_name: prev },
+      ip: ctx.ip,
+      user_agent: ctx.user_agent,
+    });
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+
+  disposeStoredName(prev);
+  return { ok: true };
+}
+
+/** Personal counts, active sessions, and last 5 account events for S-12 My account. */
+export function accountSummary(db: Database, actor: SessionUser) {
+  const pendingOffice =
+    actor.office_id == null
+      ? 0
+      : db
+          .query<{ n: number }, [number]>(
+            `SELECT COUNT(*) AS n
+               FROM document_recipients dr
+               JOIN documents d ON d.id = dr.document_id
+              WHERE dr.office_id = ? AND dr.action_state = 'pending' AND d.is_withdrawn = 0`,
+          )
+          .get(actor.office_id)!.n;
+  const registeredDocs = db
+    .query<{ n: number }, [number]>(
+      "SELECT COUNT(*) AS n FROM documents WHERE registered_by = ? AND is_withdrawn = 0",
+    )
+    .get(actor.id)!.n;
+
+  const cutoff = Date.now() - 15 * 60 * 1000;
+  const sessionRows = db
+    .query<{ last_activity_at_utc: string }, [number]>(
+      "SELECT last_activity_at_utc FROM sessions WHERE user_id = ?",
+    )
+    .all(actor.id);
+  const activeSessions = sessionRows.filter((r) => parseUtc(r.last_activity_at_utc) > cutoff).length;
+
+  const recentActivity = db
+    .query<{ id: number; action_type: string; event_at_utc: string; ip: string | null; success: number }, [number]>(
+      `SELECT id, action_type, event_at_utc, ip, success
+         FROM audit_trail
+        WHERE user_id = ?
+          AND action_type IN ('LOGIN','LOGOUT','PASSWORD_CHANGE','PROFILE_UPDATE','AVATAR_UPDATE','AVATAR_REMOVE','SESSIONS_REVOKE','ACCOUNT_SIGNUP')
+        ORDER BY id DESC
+        LIMIT 5`,
+    )
+    .all(actor.id);
+
+  return {
+    pending_office: pendingOffice,
+    registered_docs: registeredDocs,
+    active_sessions: activeSessions,
+    recent_activity: recentActivity,
+  };
+}
+
+/** Destroy every active session for this user except the current browser session. */
+export function revokeOtherSessions(
+  db: Database,
+  actor: SessionUser,
+  ctx: { ip: string | null; user_agent: string | null; token: string | undefined },
+): { ok: true; revoked: number } {
+  const currentId = sessionIdOf(ctx.token);
+  const res = currentId
+    ? db.query("DELETE FROM sessions WHERE user_id = ? AND id <> ?").run(actor.id, currentId)
+    : db.query("DELETE FROM sessions WHERE user_id = ?").run(actor.id);
+  const revoked = Number(res.changes ?? 0);
+
+  appendAudit(db, {
+    session_id: currentId,
+    user_id: actor.id,
+    role_snapshot: actor.role,
+    action_type: "SESSIONS_REVOKE",
+    entity: "sessions",
+    entity_id: actor.id,
+    new: { revoked },
+    ip: ctx.ip,
+    user_agent: ctx.user_agent,
+  });
+  return { ok: true, revoked };
 }
 
 /** Reference data an IT officer maintains (FR-ADM-02). */

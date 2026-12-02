@@ -26,6 +26,7 @@ export const NAV: NavItem[] = [
   { href: "/users", label: "User management", roles: ["R2"] },
   { href: "/maintenance", label: "Maintenance", roles: ["R2"] },
   { href: "/audit", label: "Audit trail", roles: ["R2", "R6"] },
+  { href: "/account", label: "My account", roles: ["R1", "R2", "R3", "R4", "R5", "R6"] },
 ];
 
 export function navFor(role: string): NavItem[] {

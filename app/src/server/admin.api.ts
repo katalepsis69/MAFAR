@@ -2,12 +2,18 @@ import type { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireSession, requireRole } from "./guards";
 import { clientIp } from "./net";
+import { readAvatar } from "./files";
 import {
   listAccounts,
   createAccount,
   setAccountActive,
   updateAccount,
   changeOwnPassword,
+  updateOwnProfile,
+  setOwnAvatar,
+  removeOwnAvatar,
+  accountSummary,
+  revokeOtherSessions,
   referenceData,
   createType,
   setType,
@@ -107,6 +113,80 @@ export function registerAdminRoutes(app: Hono<AppEnv>) {
       throw e;
     }
   });
+
+  app.patch("/api/account/profile", requireSession, async (c) => {
+    const body = await c.req.json().catch(() => null);
+    if (!body || typeof body.full_name !== "string") {
+      return c.json({ error: "full_name is required" }, 400);
+    }
+    try {
+      const r = updateOwnProfile(
+        c.get("db"),
+        c.get("session")!,
+        body.full_name,
+        { ip: clientIp(c), user_agent: c.req.header("user-agent") ?? null, token: c.get("sessionToken") },
+      );
+      return c.json(r);
+    } catch (e) {
+      if (e instanceof AdminReject) return c.json({ error: e.message }, e.status as never);
+      throw e;
+    }
+  });
+
+  app.get("/api/account/summary", requireSession, (c) =>
+    c.json(accountSummary(c.get("db"), c.get("session")!)),
+  );
+
+  app.post("/api/account/avatar", requireSession, async (c) => {
+    const form = await c.req.formData().catch(() => null);
+    const file = form?.get("avatar");
+    if (!(file instanceof File) || file.size === 0) {
+      return c.json({ error: "Choose a JPG or PNG image to upload." }, 400);
+    }
+    try {
+      const r = await setOwnAvatar(c.get("db"), c.get("session")!, file, {
+        ip: clientIp(c),
+        user_agent: c.req.header("user-agent") ?? null,
+        token: c.get("sessionToken"),
+      });
+      return c.json(r);
+    } catch (e) {
+      if (e instanceof AdminReject) return c.json({ error: e.message }, e.status as never);
+      throw e;
+    }
+  });
+
+  app.delete("/api/account/avatar", requireSession, (c) =>
+    c.json(
+      removeOwnAvatar(c.get("db"), c.get("session")!, {
+        ip: clientIp(c),
+        user_agent: c.req.header("user-agent") ?? null,
+        token: c.get("sessionToken"),
+      }),
+    ),
+  );
+
+  app.get("/api/avatars/:name", requireSession, (c) => {
+    const found = readAvatar(c.req.param("name") ?? "");
+    if (!found) return c.json({ error: "not found" }, 404);
+    return new Response(new Uint8Array(found.bytes), {
+      headers: {
+        "content-type": found.mime,
+        "cache-control": "private, max-age=86400",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  });
+
+  app.post("/api/account/sessions/revoke-others", requireSession, (c) =>
+    c.json(
+      revokeOtherSessions(c.get("db"), c.get("session")!, {
+        ip: clientIp(c),
+        user_agent: c.req.header("user-agent") ?? null,
+        token: c.get("sessionToken"),
+      }),
+    ),
+  );
 
   app.get("/api/reference", requireSession, (c) => c.json(referenceData(c.get("db"))));
 

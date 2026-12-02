@@ -173,3 +173,38 @@ export const REPORT_NAMES: Record<ReportKind, string> = {
   coa: "coa-documents",
   workload: "office-workload",
 };
+
+function xmlEscape(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+/** Excel SpreadsheetML (.xls) export with formula-injection protection matching `toCsv`. */
+export function toExcelXml(rows: Record<string, string | number | null>[], sheetName = "Report"): string {
+  const safeSheet = xmlEscape(sheetName.replace(/[\\/?*[\]:]/g, "-").slice(0, 31) || "Report");
+  const cols = rows.length > 0 ? Object.keys(rows[0]) : [];
+  const header = cols.length
+    ? `<Row>${cols.map((c) => `<Cell ss:StyleID="hdr"><Data ss:Type="String">${xmlEscape(c)}</Data></Cell>`).join("")}</Row>`
+    : "";
+  const body = rows
+    .map(
+      (r) =>
+        `<Row>${cols
+          .map((c) => {
+            const v = r[c] ?? null;
+            if (typeof v === "number" && Number.isFinite(v)) {
+              return `<Cell><Data ss:Type="Number">${v}</Data></Cell>`;
+            }
+            const raw = v == null ? "" : String(v);
+            const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+            return `<Cell><Data ss:Type="String">${xmlEscape(safe)}</Data></Cell>`;
+          })
+          .join("")}</Row>`,
+    )
+    .join("");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>\n<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="hdr"><Font ss:Bold="1"/></Style></Styles><Worksheet ss:Name="${safeSheet}"><Table>${header}${body}</Table></Worksheet></Workbook>\n`;
+}

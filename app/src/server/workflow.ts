@@ -135,11 +135,19 @@ export function applyTransition(
     ).id;
     db.query("UPDATE documents SET status_id = ? WHERE id = ?").run(statusId, doc.id);
 
+    const logToOffice =
+      endorseTo ?? (rule.action === "route" && recipients.length === 1 ? recipients[0]! : null);
+    const logRemarks =
+      reason ||
+      (rule.action === "route" && recipients.length > 1
+        ? `Routed to ${[...routedNames.values()].join(", ")}`
+        : null);
+
     db.query(
       `INSERT INTO routing_logs
          (document_id, from_status, to_status, from_office_id, to_office_id, actor_user_id, actor_role, acted_at_utc, remarks)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(doc.id, doc.status, rule.to, user.office_id, endorseTo, user.id, user.role, now, reason || null);
+    ).run(doc.id, doc.status, rule.to, user.office_id, logToOffice, user.id, user.role, now, logRemarks);
 
     if (rule.action === "route") {
       for (const officeId of recipients) {
@@ -247,6 +255,112 @@ export function applyTransition(
   }
 
   return { doc_code: doc.doc_code, from: doc.status, to: rule.to };
+}
+
+export type RecipientResponse = "acted" | "noted" | "returned";
+
+/**
+ * Record an assigned holder office's response (`acted`, `noted`, or `returned`) without
+ * altering the chain-level rules in `policy.ts` (§7.4, FR-WF-05). Returning transitions the
+ * document back to `returned` so the Record Officer can revise and re-route it.
+ */
+export function respondAsRecipient(
+  db: Database,
+  user: SessionUser,
+  code: string,
+  input: { response: RecipientResponse; remarks?: string },
+  ctx: { session_id: string | null; ip: string | null; user_agent: string | null },
+): { doc_code: string; action_state: RecipientResponse; status: Status } {
+  const doc = head(db, code, user);
+  if (doc.status !== "pending" && doc.status !== "endorsed") {
+    throw new TransitionReject(409, `${code} is ${doc.status} and no longer awaits office action.`);
+  }
+  if (user.office_id == null) {
+    throw new TransitionReject(403, "Your account is not assigned to an office.");
+  }
+
+  const reason = input.remarks?.trim() ?? "";
+  if (input.response === "returned" && reason.length === 0) {
+    throw new TransitionReject(422, "Returning requires a written reason (FR-WF-04).");
+  }
+
+  const now = new Date().toISOString();
+  let nextStatus: Status = doc.status;
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const recipient = db
+      .query<{ id: number; action_state: string }, [number, number]>(
+        "SELECT id, action_state FROM document_recipients WHERE document_id = ? AND office_id = ?",
+      )
+      .get(doc.id, user.office_id);
+    if (!recipient || recipient.action_state !== "pending") {
+      throw new TransitionReject(403, "Your office does not owe action on this document.");
+    }
+
+    db.query(
+      `UPDATE document_recipients
+          SET action_state = ?, acted_at_utc = ?, acted_by_user_id = ?, remarks = ?
+        WHERE id = ?`,
+    ).run(input.response, now, user.id, reason || null, recipient.id);
+
+    if (input.response === "returned") {
+      nextStatus = "returned";
+      const statusId = (
+        db.query<{ id: number }, []>("SELECT id FROM document_statuses WHERE code = 'returned'").get()!
+      ).id;
+      db.query("UPDATE documents SET status_id = ? WHERE id = ?").run(statusId, doc.id);
+      db.query(
+        `INSERT INTO routing_logs
+           (document_id, from_status, to_status, from_office_id, to_office_id, actor_user_id, actor_role, acted_at_utc, remarks)
+         VALUES (?, ?, 'returned', ?, NULL, ?, ?, ?, ?)`,
+      ).run(doc.id, doc.status, user.office_id, user.id, user.role, now, reason);
+      notifyOriginator(db, doc.id, "returned", `Document ${doc.doc_code} was returned: ${reason}`);
+      appendAudit(db, {
+        ...ctx,
+        user_id: user.id,
+        role_snapshot: user.role,
+        action_type: "DOCUMENT_TRANSITION",
+        entity: "documents",
+        entity_id: doc.id,
+        doc_code: doc.doc_code,
+        old: { status: doc.status },
+        new: { status: "returned", action: "return", remarks: reason },
+      });
+    } else {
+      const label = input.response === "acted" ? "Acted" : "Noted";
+      const logRemarks = reason ? `${label}: ${reason}` : label;
+      db.query(
+        `INSERT INTO routing_logs
+           (document_id, from_status, to_status, from_office_id, to_office_id, actor_user_id, actor_role, acted_at_utc, remarks)
+         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+      ).run(doc.id, doc.status, doc.status, user.office_id, user.id, user.role, now, logRemarks);
+      notifyOriginator(
+        db,
+        doc.id,
+        input.response,
+        `Document ${doc.doc_code} was marked ${input.response}${reason ? `: ${reason}` : ""}`,
+      );
+      appendAudit(db, {
+        ...ctx,
+        user_id: user.id,
+        role_snapshot: user.role,
+        action_type: "RECIPIENT_RESPONSE",
+        entity: "document_recipients",
+        entity_id: recipient.id,
+        doc_code: doc.doc_code,
+        old: { action_state: "pending" },
+        new: { action_state: input.response, office_id: user.office_id, remarks: reason || null },
+      });
+    }
+
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+
+  return { doc_code: doc.doc_code, action_state: input.response, status: nextStatus };
 }
 
 /**

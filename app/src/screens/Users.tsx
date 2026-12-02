@@ -1,50 +1,20 @@
 import { useState } from "react";
-import {
-  accounts,
-  ApiError,
-  createAccount,
-  login,
-  logout,
-  readCreatedAccounts,
-  reference,
-  rememberCreatedAccount,
-  setAccountActive,
-  updateAccount,
-  type Account,
-  type CreatedAccountHint,
-} from "@/api";
+import { accounts, createAccount, reference, rememberCreatedAccount, setAccountActive, updateAccount, type Account } from "@/api";
 import { useResource } from "@/use-resource";
 import { manilaStamp } from "@/clock";
 import { ROLE_NAMES } from "@/nav";
+import { formatFullName, formatFullNameLive } from "@/shared/names";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, Failed, Loading } from "@/components/states";
 import { field, fieldInline } from "@/components/field";
-
-// shortcut: hardcoded demo credentials for walkthroughs/testing; remove before production agency hand-over.
-const DEMO_ACCOUNTS = [
-  { username: "ro", role: "R1", label: "Record Officer" },
-  { username: "it", role: "R2", label: "IT Personnel" },
-  { username: "fin", role: "R3", label: "Admin-Finance" },
-  { username: "mo", role: "R4", label: "Municipal Officer" },
-  { username: "prov", role: "R5", label: "Provincial Head" },
-  { username: "dir", role: "R6", label: "Director" },
-] as const;
 
 /**
  * S-10 User Management (FR-ADM-01, MR-1). Deactivation takes effect on the target's next
  * request rather than when their cookie lapses, and the server also drops their sessions at
  * that moment (FR-AUTH-05, acceptance criterion 11).
  */
-export function Users({
-  currentUserId,
-  onSwitchAccount,
-  onPrefillLogin,
-}: {
-  currentUserId?: number;
-  onSwitchAccount?: () => void;
-  onPrefillLogin?: (username: string) => void;
-}) {
+export function Users({ currentUserId }: { currentUserId?: number }) {
   const [state, load] = useResource(async () => {
     const [a, r] = await Promise.all([accounts(), reference()]);
     return {
@@ -67,53 +37,24 @@ export function Users({
   const [notice, setNotice] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createNotice, setCreateNotice] = useState<string | null>(null);
-  const [createdAccounts, setCreatedAccounts] = useState<CreatedAccountHint[]>(readCreatedAccounts);
-  const [switching, setSwitching] = useState(false);
-  const [switchError, setSwitchError] = useState<string | null>(null);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setCreateError(null);
     setCreateNotice(null);
     try {
-      const r = await createAccount({ ...form, office_id: Number(form.office_id) });
+      const formattedName = formatFullName(form.full_name);
+      const r = await createAccount({ ...form, full_name: formattedName, office_id: Number(form.office_id) });
       rememberCreatedAccount({
         username: r.username,
-        full_name: form.full_name.trim(),
+        full_name: formattedName,
         role: form.role,
       });
-      setCreatedAccounts(readCreatedAccounts());
       setCreateNotice(`Account ${r.username} created.`);
       setForm({ username: "", full_name: "", role: "R1", office_id: "", password: "" });
       load();
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "The account was not created.");
-    }
-  }
-
-  async function quickLogin(user: string) {
-    setSwitching(true);
-    setSwitchError(null);
-    try {
-      await login(user, "panel2026");
-      onSwitchAccount?.();
-    } catch (err) {
-      setSwitchError(err instanceof ApiError ? err.message : "Could not sign in as that account.");
-    } finally {
-      setSwitching(false);
-    }
-  }
-
-  async function fillCreated(user: string) {
-    setSwitching(true);
-    setSwitchError(null);
-    try {
-      await logout();
-      onPrefillLogin?.(user);
-    } catch (err) {
-      setSwitchError(err instanceof ApiError ? err.message : "Could not sign out.");
-    } finally {
-      setSwitching(false);
     }
   }
 
@@ -155,7 +96,7 @@ export function Users({
         <CardHeader className="px-4 sm:px-6">
           <h1 className="text-2xl font-semibold">User management</h1>
           <CardDescription className="mt-1">
-            Accounts for the six roles. There is no self-registration; accounts are created here.
+            Accounts for the six roles. Create, edit roles and offices, or deactivate accounts here.
           </CardDescription>
         </CardHeader>
         <CardContent className="px-0">
@@ -537,7 +478,8 @@ export function Users({
               <input
                 className={field}
                 value={form.full_name}
-                onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                onChange={(e) => setForm((f) => ({ ...f, full_name: formatFullNameLive(e.target.value, f.full_name) }))}
+                onBlur={() => setForm((f) => ({ ...f, full_name: formatFullName(f.full_name) }))}
                 required
               />
             </label>
@@ -603,77 +545,6 @@ export function Users({
             </div>
           </form>
         </CardContent>
-      </Card>
-
-      <Card className="py-0">
-        <details className="px-4 py-2 sm:px-6">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-md text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span>Quick sign-in (demo &amp; created accounts)</span>
-            <span aria-hidden className="text-[11px]">Show / hide</span>
-          </summary>
-
-          <div className="border-t pt-4 pb-5">
-            {switchError && (
-              <p
-                role="alert"
-                className="mb-4 rounded-md border border-destructive/40 bg-card px-3 py-2 text-sm text-destructive"
-              >
-                {switchError}
-              </p>
-            )}
-            <div className="grid gap-6 md:grid-cols-2">
-              <div>
-                <p className="text-xs font-medium text-muted-foreground">Seeded demo accounts</p>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {DEMO_ACCOUNTS.map((acc) => (
-                    <Button
-                      key={acc.username}
-                      type="button"
-                      variant="outline"
-                      disabled={switching}
-                      onClick={() => void quickLogin(acc.username)}
-                      className="h-auto min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left font-normal whitespace-normal"
-                    >
-                      <span className="font-medium leading-tight">{acc.label}</span>
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {acc.role} · {acc.username}
-                      </span>
-                    </Button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="text-xs font-medium text-muted-foreground">
-                  Created in this browser session
-                </p>
-                {createdAccounts.length === 0 ? (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    None yet. Accounts added above appear here to sign out and pre-fill username.
-                  </p>
-                ) : (
-                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {createdAccounts.map((acc) => (
-                      <Button
-                        key={acc.username}
-                        type="button"
-                        variant="outline"
-                        disabled={switching}
-                        onClick={() => void fillCreated(acc.username)}
-                        className="h-auto min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left font-normal whitespace-normal"
-                      >
-                        <span className="w-full truncate font-medium leading-tight">{acc.full_name}</span>
-                        <span className="font-mono text-xs text-muted-foreground">
-                          {acc.role} · {acc.username}
-                        </span>
-                      </Button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </details>
       </Card>
     </div>
   );

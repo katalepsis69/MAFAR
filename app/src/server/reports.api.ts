@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { requireSession } from "./guards";
-import { reportRows, breakdowns, toCsv, REPORT_NAMES, type ReportKind } from "./reports";
+import { reportRows, breakdowns, toCsv, toExcelXml, REPORT_NAMES, type ReportKind } from "./reports";
 
 const KINDS: ReportKind[] = ["incoming", "outgoing", "coa", "workload"];
 
@@ -20,6 +20,14 @@ export function registerReportRoutes(app: Hono<AppEnv>) {
         headers: {
           "content-type": "text/csv; charset=utf-8",
           "content-disposition": `attachment; filename="${REPORT_NAMES[kind]}.csv"`,
+        },
+      });
+    }
+    if (q.format === "excel") {
+      return new Response(toExcelXml(rows, REPORT_NAMES[kind]), {
+        headers: {
+          "content-type": "application/vnd.ms-excel; charset=utf-8",
+          "content-disposition": `attachment; filename="${REPORT_NAMES[kind]}.xls"`,
         },
       });
     }

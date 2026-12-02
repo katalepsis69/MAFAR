@@ -5,7 +5,7 @@ import { clientIp } from "./net";
 import { sessionIdOf } from "./sessions";
 import { allowedActions } from "./policy";
 import { buildScope, metadataSchema, WITHDRAWN_VISIBLE_ROLES } from "./documents";
-import { applyTransition, editMetadata, withdrawDocument, TransitionReject } from "./workflow";
+import { applyTransition, editMetadata, respondAsRecipient, withdrawDocument, TransitionReject } from "./workflow";
 
 /** Workflow actions on one document (FR-WF-01 to 07, UC-02, FR-DOC-06, FR-DOC-07). */
 export function registerWorkflowRoutes(app: Hono<AppEnv>) {
@@ -28,6 +28,37 @@ export function registerWorkflowRoutes(app: Hono<AppEnv>) {
             : undefined,
           endorse_to_office_id:
             typeof body.endorse_to_office_id === "number" ? body.endorse_to_office_id : undefined,
+        },
+        {
+          session_id: sessionIdOf(c.get("sessionToken")),
+          ip: clientIp(c),
+          user_agent: c.req.header("user-agent") ?? null,
+        },
+      );
+      return c.json(result);
+    } catch (e) {
+      if (e instanceof TransitionReject) return c.json({ error: e.message }, e.status as never);
+      throw e;
+    }
+  });
+
+  app.post("/api/documents/:code/respond", requireSession, async (c) => {
+    const user = c.get("session")!;
+    const body = await c.req.json().catch(() => null);
+    if (
+      !body ||
+      (body.response !== "acted" && body.response !== "noted" && body.response !== "returned")
+    ) {
+      return c.json({ error: "response must be acted, noted, or returned" }, 400);
+    }
+    try {
+      const result = respondAsRecipient(
+        c.get("db"),
+        user,
+        (c.req.param("code") ?? "").toUpperCase(),
+        {
+          response: body.response,
+          remarks: typeof body.remarks === "string" ? body.remarks : undefined,
         },
         {
           session_id: sessionIdOf(c.get("sessionToken")),

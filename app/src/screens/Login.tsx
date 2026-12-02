@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import {
   login,
   listOpenOffices,
+  readCreatedAccounts,
   rememberCreatedAccount,
   signup,
   ApiError,
+  type CreatedAccountHint,
   type OpenOffice,
 } from "@/api";
+import { ROLE_NAMES } from "@/nav";
+import { formatFullName, formatFullNameLive } from "@/shared/names";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { field } from "@/components/field";
@@ -18,18 +22,14 @@ import { field } from "@/components/field";
  * failure here is a server answer, printed as it came, because the server already names
  * the cause (locked, deactivated, wrong credentials).
  */
-export function Login({
-  onSignedIn,
-  initialUsername = "",
-}: {
-  onSignedIn: () => void;
-  initialUsername?: string;
-}) {
-  const [username, setUsername] = useState(initialUsername);
+export function Login({ onSignedIn }: { onSignedIn: () => void }) {
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [createdAccounts, setCreatedAccounts] = useState<CreatedAccountHint[]>(readCreatedAccounts);
+  const [showCreated, setShowCreated] = useState(() => readCreatedAccounts().length > 0);
   const passwordRef = useRef<HTMLInputElement>(null);
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
@@ -37,6 +37,7 @@ export function Login({
   const [officeError, setOfficeError] = useState<string | null>(null);
   const [suName, setSuName] = useState("");
   const [suFullName, setSuFullName] = useState("");
+  const [suRole, setSuRole] = useState("R4");
   const [suPassword, setSuPassword] = useState("");
   const [suOffice, setSuOffice] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -57,19 +58,26 @@ export function Login({
     setBusy(true);
     setError(null);
     try {
+      const formattedName = formatFullName(suFullName);
       const r = await signup({
         username: suName,
-        full_name: suFullName,
+        full_name: formattedName,
         password: suPassword,
         office_id: Number(suOffice),
+        role: suRole,
       });
       rememberCreatedAccount({
         username: r.username,
-        full_name: suFullName.trim(),
-        role: "R4",
+        full_name: formattedName,
+        role: r.role ?? suRole,
       });
+      setCreatedAccounts(readCreatedAccounts());
+      setShowCreated(true);
       setUsername(r.username);
       setPassword("");
+      setSuName("");
+      setSuFullName("");
+      setSuOffice("");
       setSuPassword("");
       setMode("signin");
       setNotice(`Account "${r.username}" is ready. Sign in with the password you just chose.`);
@@ -99,6 +107,14 @@ export function Login({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     void signIn(username, password);
+  }
+
+  function fillCreated(user: string) {
+    setMode("signin");
+    setUsername(user);
+    setPassword("");
+    setError(null);
+    passwordRef.current?.focus();
   }
 
   return (
@@ -147,8 +163,7 @@ export function Login({
           </div>
 
           <p className="text-xs text-muted-foreground">
-            New here? Create an account from the sign-in card. IT Personnel can change your
-            role and office afterwards.
+            New here? Create an account from the sign-in card and pick your role and office.
           </p>
         </div>
 
@@ -157,7 +172,7 @@ export function Login({
           <p className="mt-1 text-xs text-muted-foreground">
             {mode === "signin"
               ? "Enter your assigned username and password. Five failed tries lock the account for 15 minutes."
-              : "New accounts start with the office-scoped Municipal Officer access. IT Personnel can widen it later."}
+              : "Choose your role and office. IT Personnel can also adjust them afterwards."}
           </p>
 
           {notice && mode === "signin" && (
@@ -176,7 +191,7 @@ export function Login({
                   id="username"
                   name="username"
                   autoComplete="username"
-                  autoFocus={!initialUsername}
+                  autoFocus
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -195,7 +210,6 @@ export function Login({
                     name="password"
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
-                    autoFocus={Boolean(initialUsername)}
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -255,9 +269,30 @@ export function Login({
                   autoComplete="name"
                   required
                   value={suFullName}
-                  onChange={(e) => setSuFullName(e.target.value)}
+                  onChange={(e) => setSuFullName((prev) => formatFullNameLive(e.target.value, prev))}
+                  onBlur={() => setSuFullName((v) => formatFullName(v))}
                   className={field}
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="su-role" className="text-sm font-medium">
+                  Role
+                </label>
+                <select
+                  id="su-role"
+                  name="role"
+                  required
+                  value={suRole}
+                  onChange={(e) => setSuRole(e.target.value)}
+                  className={field}
+                >
+                  {Object.entries(ROLE_NAMES).map(([code, name]) => (
+                    <option key={code} value={code}>
+                      {code} · {name}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="space-y-1.5">
@@ -346,6 +381,50 @@ export function Login({
             </Button>
           )}
         </div>
+      </Card>
+
+      <Card className="py-0">
+        <details className="px-6 py-2" open={showCreated}>
+          <summary
+            className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-md text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={(e) => {
+              e.preventDefault();
+              setShowCreated((v) => !v);
+            }}
+          >
+            <span>Quick sign-in (created accounts)</span>
+            <span aria-hidden className="text-[11px]">Show / hide</span>
+          </summary>
+
+          <div className="border-t pt-4 pb-5">
+            <p className="text-xs font-medium text-muted-foreground">
+              Created in this browser
+            </p>
+            {createdAccounts.length === 0 ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                None yet. Accounts created above or under User management appear here to pre-fill username.
+              </p>
+            ) : (
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+                {createdAccounts.map((acc) => (
+                  <Button
+                    key={acc.username}
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => fillCreated(acc.username)}
+                    className="h-auto min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left font-normal whitespace-normal"
+                  >
+                    <span className="w-full truncate font-medium leading-tight">{acc.full_name}</span>
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {acc.role} · {acc.username}
+                    </span>
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
+        </details>
       </Card>
     </main>
   );

@@ -99,7 +99,7 @@ export function Reports() {
         <CardHeader className="px-4 sm:px-6">
           <h1 className="text-2xl font-semibold">Reports</h1>
           <CardDescription className="mt-1">
-            Counts and logs for your scope. Any table downloads as CSV.
+            Counts and logs for your scope. Export as CSV or Excel, or print to PDF.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6 px-4 sm:px-6">
@@ -318,8 +318,13 @@ export function Reports() {
                   Download CSV
                 </a>
               </Button>
+              <Button asChild size="sm" variant="outline" className="min-h-11 sm:min-h-9">
+                <a href={`/api/reports/${kind}?${new URLSearchParams({ ...periodParams(), format: "excel" })}`} download>
+                  Download Excel
+                </a>
+              </Button>
               <Button size="sm" variant="outline" className="min-h-11 sm:min-h-9" onClick={() => window.print()}>
-                Print this page
+                Print / Save PDF
               </Button>
             </div>
           </div>

@@ -9,6 +9,8 @@ export interface SessionUser {
   full_name: string;
   role: string;
   office_id: number | null;
+  office: string | null;
+  avatar_url: string | null;
   is_active: number;
 }
 
@@ -102,8 +104,9 @@ export const signup = (input: {
   full_name: string;
   password: string;
   office_id: number;
+  role?: string;
 }) =>
-  call<{ ok: true; id: number; username: string }>("/api/auth/signup", {
+  call<{ ok: true; id: number; username: string; role: string }>("/api/auth/signup", {
     method: "POST",
     body: JSON.stringify(input),
   });
@@ -140,12 +143,15 @@ export interface DocumentDetail {
   is_withdrawn: number;
   withdrawn_reason: string | null;
   withdrawn_at_utc: string | null;
-  recipients: { office: string; action_state: string; remarks: string | null }[];
+  recipients: { office_id: number; office: string; action_state: string; remarks: string | null }[];
   history: {
     from_status: string | null;
     to_status: string;
     acted_at_utc: string;
     actor: string;
+    actor_role: string;
+    from_office: string | null;
+    to_office: string | null;
     remarks: string | null;
   }[];
   attachments: { stored_name: string; original_name: string; mime: string; bytes: number }[];
@@ -204,6 +210,15 @@ export const documentActions = (code: string) =>
 export const transition = (code: string, input: Record<string, unknown>) =>
   call<{ doc_code: string; from: string; to: string }>(
     `/api/documents/${encodeURIComponent(code)}/transition`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+
+export const respondDocument = (
+  code: string,
+  input: { response: "acted" | "noted" | "returned"; remarks?: string },
+) =>
+  call<{ doc_code: string; action_state: string; status: string }>(
+    `/api/documents/${encodeURIComponent(code)}/respond`,
     { method: "POST", body: JSON.stringify(input) },
   );
 
@@ -294,34 +309,11 @@ export const reference = () =>
     statuses: { code: string; name: string; rollup_bucket: string }[];
   }>("/api/reference");
 
-export interface CreatedAccountHint {
-  username: string;
-  full_name: string;
-  role: string;
-}
-
-const CREATED_ACCOUNTS_KEY = "mafar_created_accounts";
-
-export function readCreatedAccounts(): CreatedAccountHint[] {
-  try {
-    const raw = sessionStorage.getItem(CREATED_ACCOUNTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export function rememberCreatedAccount(entry: CreatedAccountHint): void {
-  try {
-    const prev = readCreatedAccounts();
-    const next = [entry, ...prev.filter((a) => a.username !== entry.username)].slice(0, 8);
-    sessionStorage.setItem(CREATED_ACCOUNTS_KEY, JSON.stringify(next));
-  } catch {
-    // Ignore restricted browser storage; account is saved server-side.
-  }
-}
+export {
+  readCreatedAccounts,
+  rememberCreatedAccount,
+  type CreatedAccountHint,
+} from "@/shared/created-accounts";
 
 export const accounts = () => call<{ accounts: Account[] }>("/api/accounts");
 export const createAccount = (input: Record<string, unknown>) =>
@@ -332,6 +324,48 @@ export const updateAccount = (id: number, input: { role?: string; office_id?: nu
   call<Account>(`/api/accounts/${id}`, { method: "PATCH", body: JSON.stringify(input) });
 export const changePassword = (current: string, next: string) =>
   call<{ ok: true }>("/api/account/password", { method: "POST", body: JSON.stringify({ current, next }) });
+export interface AccountSummary {
+  pending_office: number;
+  registered_docs: number;
+  active_sessions: number;
+  recent_activity: {
+    id: number;
+    action_type: string;
+    event_at_utc: string;
+    ip: string | null;
+    success: number;
+  }[];
+}
+
+export const accountSummary = () => call<AccountSummary>("/api/account/summary");
+export const updateProfile = (full_name: string) =>
+  call<{ ok: true; full_name: string }>("/api/account/profile", {
+    method: "PATCH",
+    body: JSON.stringify({ full_name }),
+  });
+export async function uploadAvatar(file: File): Promise<{ ok: true; avatar_url: string }> {
+  const fd = new FormData();
+  fd.set("avatar", file);
+  const res = await fetch("/api/account/avatar", {
+    method: "POST",
+    credentials: "same-origin",
+    body: fd,
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (res.status === 401) {
+      clearResourceCache();
+      window.dispatchEvent(new Event("mafar:unauthorised"));
+    }
+    throw new ApiError(res.status, body?.error ?? "Could not upload profile photo.", body?.fields);
+  }
+  clearResourceCache();
+  return body as { ok: true; avatar_url: string };
+}
+export const removeAvatar = () =>
+  call<{ ok: true }>("/api/account/avatar", { method: "DELETE" });
+export const revokeOtherSessions = () =>
+  call<{ ok: true; revoked: number }>("/api/account/sessions/revoke-others", { method: "POST" });
 export const createType = (input: { name: string; prefix: string; is_coa?: boolean }) =>
   call<DocType>("/api/reference/types", { method: "POST", body: JSON.stringify(input) });
 export const setType = (id: number, patch: Record<string, unknown>) =>
