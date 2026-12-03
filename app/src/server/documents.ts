@@ -188,7 +188,7 @@ export async function registerDocument(
   ctx: { session_id: string | null; ip: string | null; user_agent: string | null },
 ): Promise<{ doc_code: string; id: number; status: string; attachments: StoredFile[] }> {
   const refs = resolveRefs(db, form);
-  const written = await storeFiles(files);
+  const written = await storeFiles(db, files);
   const now = new Date().toISOString();
   const year = Number(form.received_date.slice(0, 4));
 
@@ -297,7 +297,7 @@ export async function registerDocument(
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
-    disposeFiles(written);
+    disposeFiles(db, written);
     throw e;
   }
 
@@ -699,7 +699,7 @@ export async function addAttachments(
     throw new RejectRequest([{ path: "files", message: "Choose at least one PDF, JPG, or PNG file." }]);
   }
 
-  const written = await storeFiles(files);
+  const written = await storeFiles(db, files);
   const now = new Date().toISOString();
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -722,7 +722,7 @@ export async function addAttachments(
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
-    disposeFiles(written);
+    disposeFiles(db, written);
     throw e;
   }
   return { attachments: written };

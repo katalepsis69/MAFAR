@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
-import { mkdtempSync, rmSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createApp } from "../src/server/app";
@@ -148,13 +148,16 @@ describe("registration (FR-DOC-01 to 05, UC-01)", () => {
   });
 
   test("a refused save leaves no file on disk and no document row (FR-DOC-05, criterion 12)", async () => {
-    const before = readdirSync(filesDir);
+    const listFiles = () => (existsSync(filesDir) ? readdirSync(filesDir) : []);
+    const before = listFiles();
+    const beforeStored = db.query<{ n: number }, []>("SELECT COUNT(*) n FROM stored_files").get()!.n;
     const res = await post(userIds.recordOfficer, registration({ title: "Abandoned" }), [
       new File([PNG_BYTES], "ok.png", { type: "image/png" }),
       new File(["not a scan at all"], "bad.pdf", { type: "application/pdf" }),
     ]);
     expect(res.status).toBe(415);
-    expect(readdirSync(filesDir)).toEqual(before);
+    expect(listFiles()).toEqual(before);
+    expect(db.query<{ n: number }, []>("SELECT COUNT(*) n FROM stored_files").get()!.n).toBe(beforeStored);
     expect(db.query("SELECT 1 FROM documents WHERE title = 'Abandoned'").all()).toHaveLength(0);
   });
 

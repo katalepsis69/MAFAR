@@ -257,7 +257,7 @@ export async function setOwnAvatar(
 ): Promise<{ ok: true; avatar_url: string }> {
   let stored;
   try {
-    stored = await storeAvatar(file);
+    stored = await storeAvatar(db, file);
   } catch (e) {
     if (e instanceof FileReject) throw new AdminReject(422, e.message);
     throw e;
@@ -285,11 +285,11 @@ export async function setOwnAvatar(
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
-    disposeStoredName(stored.stored_name);
+    disposeStoredName(db, stored.stored_name);
     throw e;
   }
 
-  if (prev && prev !== stored.stored_name) disposeStoredName(prev);
+  if (prev && prev !== stored.stored_name) disposeStoredName(db, prev);
   return { ok: true, avatar_url: `/api/avatars/${stored.stored_name}` };
 }
 
@@ -324,7 +324,7 @@ export function removeOwnAvatar(
     throw e;
   }
 
-  disposeStoredName(prev);
+  disposeStoredName(db, prev);
   return { ok: true };
 }
 

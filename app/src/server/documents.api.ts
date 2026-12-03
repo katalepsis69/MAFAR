@@ -221,7 +221,7 @@ export function registerDocumentRoutes(app: Hono<AppEnv>) {
       return c.json({ error: "this attachment belongs to a document outside your scope" }, 403);
     }
 
-    const bytes = readStored(storedName);
+    const bytes = readStored(db, storedName);
     if (!bytes) return c.json({ error: "the stored file is missing on disk" }, 410);
 
     appendAudit(db, {

@@ -167,7 +167,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>) {
   );
 
   app.get("/api/avatars/:name", requireSession, (c) => {
-    const found = readAvatar(c.req.param("name") ?? "");
+    const found = readAvatar(c.get("db"), c.req.param("name") ?? "");
     if (!found) return c.json({ error: "not found" }, 404);
     return new Response(new Uint8Array(found.bytes), {
       headers: {
