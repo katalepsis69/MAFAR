@@ -187,9 +187,9 @@ export function MonthlyTrend({ data, height = 390 }: { data: MonthRow[]; height?
       `${s.label} ${data.reduce((sum, d) => sum + d[s.key], 0).toLocaleString()}`,
   ).join(" · ");
 
-  if (data.every((d) => SERIES.every((s) => d[s.key] === 0))) {
-    return <ChartEmpty />;
-  }
+  const empty = data.every((d) => SERIES.every((s) => d[s.key] === 0));
+
+  if (empty) return <div ref={boxRef}><ChartEmpty /></div>;
 
   // Below ~480px of plot the twelve month labels collide, so every other one shows; the
   // hover bands still cover every month and the inline readout carries exact figures.
@@ -203,7 +203,7 @@ export function MonthlyTrend({ data, height = 390 }: { data: MonthRow[]; height?
         width={W}
         height={H}
         role="img"
-        aria-label={`Twelve-month routing volume, series totals: ${totals}`}
+        aria-label={`Documents registered per month by current status. Twelve-month totals: ${totals}`}
         className="w-full"
         onMouseLeave={() => setActiveIdx(null)}
       >
@@ -313,6 +313,28 @@ export function MonthlyTrend({ data, height = 390 }: { data: MonthRow[]; height?
             : `12-mo total: ${totals}`}
         </span>
       </div>
+      <details className="border-t pt-2">
+        <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+          Monthly values
+        </summary>
+        <ul className="divide-y text-xs" aria-label="Monthly document counts by current status">
+          <li className="grid grid-cols-[3rem_repeat(3,minmax(0,1fr))] gap-2 py-2 font-medium">
+            <span>Month</span>
+            {SERIES.map((s) => <span key={s.key} className="wrap-anywhere text-right">{s.label}</span>)}
+          </li>
+          {data.map((d) => (
+            <li key={d.month} className="grid grid-cols-[3rem_repeat(3,minmax(0,1fr))] gap-2 py-2 tabular-nums">
+              <span className="font-medium">{d.month}</span>
+              {SERIES.map((s) => (
+                <span key={s.key} className="text-right">
+                  <span className="sr-only">{s.label}: </span>
+                  {d[s.key].toLocaleString()}
+                </span>
+              ))}
+            </li>
+          ))}
+        </ul>
+      </details>
     </div>
   );
 }

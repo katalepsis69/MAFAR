@@ -5,6 +5,7 @@ import { readStored, FileReject } from "./files";
 import { clientIp, requestOrigin } from "./net";
 import { sessionIdOf } from "./sessions";
 import { qrPayload, qrPng, labelHtml } from "./qr";
+import { slipHtml, slipRows } from "./slip";
 import { appendAudit } from "./audit";
 import { CODE_GRAMMAR } from "../shared/grammar";
 import {
@@ -200,6 +201,40 @@ export function registerDocumentRoutes(app: Hono<AppEnv>) {
       type: String(doc.type_code ?? ""),
       qrDataUrl: dataUrl,
       stock: process.env.MAFAR_LABEL_STOCK ?? "50mm 25mm",
+    });
+    return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+  });
+
+  // The routing slip: the sheet a document physically travels with, built from the rows the
+  // workflow already wrote. Read-only like the label, so scanning or printing cannot move a
+  // record (FR-QR-06).
+  app.get("/api/documents/:code/slip", requireSession, async (c) => {
+    const user = c.get("session")!;
+    const code = (c.req.param("code") ?? "").toUpperCase();
+    const doc = getDocumentByCode(c.get("db"), user, code);
+    if (!doc) return c.json({ error: "no document with that code is visible to you" }, 404);
+    const { holders, chain } = slipRows(c.get("db"), doc.id);
+    let qrDataUrl: string | null = null;
+    try {
+      const png = await qrPng(qrPayload(code, requestOrigin(c)));
+      qrDataUrl = `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
+    } catch {
+      // A slip without the code image still identifies the record by its printed number.
+    }
+    const html = slipHtml({
+      code,
+      title: String(doc.title ?? ""),
+      type: String(doc.type_name ?? doc.type_code ?? ""),
+      classification: String(doc.classification ?? ""),
+      priority: String(doc.priority ?? ""),
+      sender: doc.sender_name ?? null,
+      dateOfLetter: doc.date_of_letter ?? null,
+      receivedDate: String(doc.received_date ?? ""),
+      dueDate: doc.due_date ?? null,
+      registeredByName: String(doc.registered_by_name ?? ""),
+      holders,
+      chain,
+      qrDataUrl,
     });
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
   });

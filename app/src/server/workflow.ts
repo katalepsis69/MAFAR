@@ -18,6 +18,8 @@ export interface TransitionInput {
   action: Action;
   remarks?: string;
   recipient_office_ids?: number[];
+  /** Offices that receive the paper to know about it and owe no answer (§4.4.1). */
+  information_office_ids?: number[];
   endorse_to_office_id?: number;
 }
 
@@ -100,17 +102,25 @@ export function applyTransition(
   }
 
   let recipients: number[] = [];
+  let information: number[] = [];
   let routedNames = new Map<number, string>();
+  let informedNames = new Map<number, string>();
   if (rule.requires.includes("recipients")) {
     const existing = db
       .query<{ id: number }, [number]>("SELECT id FROM document_recipients WHERE document_id = ?")
       .all(doc.id);
-    const supplied = [...new Set((input.recipient_office_ids ?? []).filter((n) => Number.isInteger(n) && n > 0))];
-    if (existing.length === 0 && supplied.length === 0) {
+    const clean = (ids?: number[]) => [...new Set((ids ?? []).filter((n) => Number.isInteger(n) && n > 0))];
+    const supplied = clean(input.recipient_office_ids);
+    // An office named in both lists gets the higher obligation, so one office can never hold
+    // two contradictory kinds of copy on the same document.
+    const infoSupplied = clean(input.information_office_ids).filter((id) => !supplied.includes(id));
+    if (existing.length === 0 && supplied.length === 0 && infoSupplied.length === 0) {
       throw new TransitionReject(422, "At least one recipient office is required (FR-WF-01).");
     }
     recipients = supplied;
+    information = infoSupplied;
     routedNames = openOffices(db, recipients, "recipient office");
+    informedNames = openOffices(db, information, "information copy");
   }
 
   let endorseTo: number | null = null;
@@ -135,12 +145,19 @@ export function applyTransition(
     ).id;
     db.query("UPDATE documents SET status_id = ? WHERE id = ?").run(statusId, doc.id);
 
-    const logToOffice =
-      endorseTo ?? (rule.action === "route" && recipients.length === 1 ? recipients[0]! : null);
+    // One office gets its own column in the log; more than one is written into the remarks,
+    // including the ones merely told, so the history names every desk the step reached.
+    const onlyOffice =
+      recipients.length + information.length === 1 ? (recipients[0] ?? information[0] ?? null) : null;
+    const logToOffice = endorseTo ?? (rule.action === "route" ? onlyOffice : null);
+    const distribution = [
+      ...[...routedNames.values()],
+      ...[...informedNames.values()].map((n) => `${n} for information`),
+    ];
     const logRemarks =
       reason ||
-      (rule.action === "route" && recipients.length > 1
-        ? `Routed to ${[...routedNames.values()].join(", ")}`
+      (rule.action === "route" && distribution.length > 1
+        ? `Routed to ${distribution.join(", ")}`
         : null);
 
     db.query(
@@ -158,19 +175,37 @@ export function applyTransition(
         ).run(doc.id, officeId);
         notifyOffice(db, officeId, doc.id, `Document ${doc.doc_code} routed to ${routedNames.get(officeId)}`);
       }
+      for (const officeId of information) {
+        db.query(
+          `INSERT INTO document_recipients (document_id, office_id, action_state, remarks)
+           VALUES (?, ?, 'information', 'For information only')
+           ON CONFLICT (document_id, office_id) DO UPDATE SET action_state = 'information',
+             acted_at_utc = NULL, acted_by_user_id = NULL, remarks = 'For information only'`,
+        ).run(doc.id, officeId);
+        notifyOffice(
+          db,
+          officeId,
+          doc.id,
+          `Document ${doc.doc_code} sent to ${informedNames.get(officeId)} for information`,
+        );
+      }
       // The recipient names live inside the search text (§7.5), so routing one that was not
       // already on the document has to recompute it. Without this a document routed after
       // registration cannot be found by the office it was routed to (FR-SRCH-01).
-      if (recipients.length > 0) retagDocument(db, doc.id);
+      if (recipients.length > 0 || information.length > 0) retagDocument(db, doc.id);
     }
 
     if (rule.action === "resubmit") {
-      // A returned document goes back to the offices that already held it (§4.4.1).
+      // A returned document goes back to the offices that already held it (§4.4.1), but only
+      // the ones asked to act. Re-opening an information copy as an action copy would invent an
+      // obligation nobody routed, and it would start showing answer buttons on a circular.
       const holders = db
-        .query<{ office_id: number }, [number]>("SELECT office_id FROM document_recipients WHERE document_id = ?")
+        .query<{ office_id: number }, [number]>(
+          "SELECT office_id FROM document_recipients WHERE document_id = ? AND action_state <> 'information'",
+        )
         .all(doc.id);
       db.query(
-        "UPDATE document_recipients SET action_state = 'pending', acted_at_utc = NULL, acted_by_user_id = NULL, remarks = NULL WHERE document_id = ?",
+        "UPDATE document_recipients SET action_state = 'pending', acted_at_utc = NULL, acted_by_user_id = NULL, remarks = NULL WHERE document_id = ? AND action_state <> 'information'",
       ).run(doc.id);
       for (const h of holders) {
         notifyOffice(db, h.office_id, doc.id, `Document ${doc.doc_code} has been re-routed to you`);
@@ -274,6 +309,15 @@ export function respondAsRecipient(
   const doc = head(db, code, user);
   if (doc.status !== "pending" && doc.status !== "endorsed") {
     throw new TransitionReject(409, `${code} is ${doc.status} and no longer awaits office action.`);
+  }
+  if (user.role === "R1") {
+    // The records desk is custodial: it logs, routes, releases and files. It does not answer
+    // for a holding office, so a second Record Officer cannot be borrowed to sign a paper the
+    // desk sent to its own office (§7.4, FR-WF-05).
+    throw new TransitionReject(
+      403,
+      "The records desk logs and routes documents. The office holding the copy has to answer it.",
+    );
   }
   if (user.office_id == null) {
     throw new TransitionReject(403, "Your account is not assigned to an office.");

@@ -262,11 +262,11 @@ export function DocumentList({
   }
 
   return (
-    <Card>
+    <Card className="@container min-w-0">
       <CardHeader className="flex flex-col gap-4 px-4 sm:px-6">
         {/* The views are tabs of one table (docs/01 §6), reached here instead of five sidebar
             rows; the COA tab hides from the two roles the old nav entry hid it from. */}
-        <nav aria-label="Document views" className="flex flex-wrap gap-1.5 border-b pb-3 print:hidden">
+        <nav aria-label="Document views" className="flex flex-wrap gap-x-3 gap-y-1 border-b print:hidden">
           {VIEWS.filter((v) => v !== "coa" || ["R1", "R2", "R3", "R6"].includes(user.role)).map((v) => (
             <a
               key={v}
@@ -274,10 +274,10 @@ export function DocumentList({
               aria-current={v === view ? "true" : undefined}
               onClick={() => resetLocalFilters()}
               className={
-                "inline-flex min-h-11 items-center rounded-md px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/40 sm:px-3 sm:text-sm " +
+                "inline-flex min-h-11 items-center border-b-2 px-2 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset " +
                 (v === view
-                  ? "bg-primary font-medium text-primary-foreground"
-                  : "border border-transparent hover:bg-muted")
+                   ? "border-primary font-semibold"
+                   : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground")
               }
             >
               {VIEW_TITLE[v].title}
@@ -301,13 +301,14 @@ export function DocumentList({
 
           <div className="flex flex-wrap items-center gap-4 print:hidden">
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Priority filter">
+              <span className="mr-1 inline-flex min-h-11 items-center text-xs font-medium text-muted-foreground">Priority</span>
               {QUICK.map((p) => (
                 <Button
                   key={p}
                   size="sm"
-                  variant={quick === p ? "default" : "outline"}
+                   variant={quick === p ? "secondary" : "outline"}
                   aria-pressed={quick === p}
-                  className="min-h-11 sm:min-h-9"
+                   className="min-h-11"
                   onClick={() => {
                     setQuick(p);
                     setPage(0);
@@ -324,7 +325,7 @@ export function DocumentList({
                   size="sm"
                   variant={withdrawn ? "default" : "outline"}
                   aria-pressed={withdrawn}
-                  className="min-h-11 sm:min-h-9"
+                   className="min-h-11"
                   onClick={() => {
                     setWithdrawn((v) => !v);
                     setPage(0);
@@ -333,15 +334,15 @@ export function DocumentList({
                   Include withdrawn
                 </Button>
               )}
-              <Button size="sm" variant="outline" className="min-h-11 sm:min-h-9" onClick={() => window.print()}>
+              <Button size="sm" variant="outline" className="min-h-11" onClick={() => window.print()}>
                 Print this list
               </Button>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-end print:hidden">
-          <label className="block min-w-0 flex-1 space-y-1 text-xs text-muted-foreground sm:min-w-48 sm:max-w-64">
+        <div className="grid grid-cols-1 gap-3 border-y py-4 @lg:grid-cols-2 @4xl:grid-cols-4 @6xl:grid-cols-6 print:hidden">
+          <label className="block min-w-0 space-y-1.5 text-xs font-medium text-muted-foreground @lg:col-span-2 @4xl:col-span-1 @6xl:col-span-2">
             <span className="block">Keyword or code</span>
             <input
               type="text"
@@ -364,11 +365,11 @@ export function DocumentList({
             />
           </label>
 
-          <label className="block space-y-1 text-xs text-muted-foreground">
+          <label className="block min-w-0 space-y-1.5 text-xs font-medium text-muted-foreground">
             <span className="block">Status</span>
             <select
               aria-label="Status"
-              className={`${fieldInline} w-full sm:w-auto`}
+              className={`${fieldInline} w-full min-w-0`}
               value={status ?? ""}
               onChange={(e) => go(currentUrl(q, e.target.value || undefined))}
             >
@@ -379,11 +380,11 @@ export function DocumentList({
             </select>
           </label>
 
-          <label className="block space-y-1 text-xs text-muted-foreground">
+          <label className="block min-w-0 space-y-1.5 text-xs font-medium text-muted-foreground">
             <span className="block">Type</span>
             <select
               aria-label="Document type"
-              className={`${fieldInline} w-full sm:w-auto`}
+              className={`${fieldInline} w-full min-w-0`}
               value={typeCode}
               onChange={(e) => {
                 setTypeCode(e.target.value);
@@ -399,11 +400,11 @@ export function DocumentList({
             </select>
           </label>
 
-          <label className="block space-y-1 text-xs text-muted-foreground">
+          <label className="block min-w-0 space-y-1.5 text-xs font-medium text-muted-foreground">
             <span className="block">Classification</span>
             <select
               aria-label="Classification"
-              className={`${fieldInline} w-full sm:w-auto`}
+              className={`${fieldInline} w-full min-w-0`}
               value={classification}
               onChange={(e) => {
                 setClassification(e.target.value);
@@ -419,11 +420,11 @@ export function DocumentList({
             </select>
           </label>
 
-          <label className="block space-y-1 text-xs text-muted-foreground">
+          <label className="block min-w-0 space-y-1.5 text-xs font-medium text-muted-foreground">
             <span className="block">Office</span>
             <select
               aria-label="Office"
-              className={`${fieldInline} w-full sm:max-w-52`}
+              className={`${fieldInline} w-full min-w-0`}
               value={officeId}
               onChange={(e) => {
                 setOfficeId(e.target.value);
@@ -439,13 +440,13 @@ export function DocumentList({
             </select>
           </label>
 
-          <div className="grid grid-cols-2 gap-3 sm:contents">
-            <label className="block space-y-1 text-xs text-muted-foreground">
+          <div className="grid grid-cols-1 gap-3 @lg:col-span-2 @lg:grid-cols-2">
+            <label className="block min-w-0 space-y-1.5 text-xs font-medium text-muted-foreground">
               <span className="block">Received from</span>
               <input
                 type="date"
                 aria-label="Received from"
-                className={`${fieldInline} w-full sm:w-auto`}
+                className={`${fieldInline} w-full min-w-0`}
                 value={from}
                 onChange={(e) => {
                   setFrom(e.target.value);
@@ -454,12 +455,12 @@ export function DocumentList({
               />
             </label>
 
-            <label className="block space-y-1 text-xs text-muted-foreground">
+            <label className="block min-w-0 space-y-1.5 text-xs font-medium text-muted-foreground">
               <span className="block">Received to</span>
               <input
                 type="date"
                 aria-label="Received to"
-                className={`${fieldInline} w-full sm:w-auto`}
+                className={`${fieldInline} w-full min-w-0`}
                 value={to}
                 onChange={(e) => {
                   setTo(e.target.value);
@@ -469,13 +470,13 @@ export function DocumentList({
             </label>
           </div>
 
-          <label className="block space-y-1 text-xs text-muted-foreground">
+          <label className="block min-w-0 space-y-1.5 text-xs font-medium text-muted-foreground @6xl:col-span-2">
             <span className="block">Tag</span>
             <input
               type="text"
               aria-label="Tag"
               placeholder="e.g. budget"
-              className={`${fieldInline} w-full sm:w-auto`}
+              className={`${fieldInline} w-full min-w-0`}
               value={tagDraft}
               onChange={(e) => setTagDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -488,7 +489,7 @@ export function DocumentList({
           </label>
 
           {hasFilters && (
-            <Button size="sm" variant="ghost" className="min-h-11" onClick={clearAll}>
+            <Button size="sm" variant="ghost" className="min-h-11 self-end justify-self-start" onClick={clearAll}>
               Clear filters
             </Button>
           )}
@@ -518,19 +519,19 @@ export function DocumentList({
 
         {state.kind === "ready" && rows.length > 0 && (
           <>
-            <ul className="divide-y border-t sm:hidden print:hidden" aria-busy={state.refreshing || undefined}>
+            <ul className="divide-y border-t @3xl:hidden print:hidden" aria-busy={state.refreshing || undefined}>
               {rows.map((r) => (
                 <li key={r.id} className="space-y-1.5 px-4 py-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <a
                       href={`#/documents/${r.doc_code}`}
-                      className="font-mono text-xs font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/40"
+                       className="inline-flex min-h-11 items-center font-mono text-xs font-medium underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {r.doc_code}
                     </a>
                     <StatusBadge status={r.status} bucket={r.rollup_bucket} />
                   </div>
-                  <p className="text-sm font-medium leading-snug">
+                  <p className="text-sm font-medium leading-snug wrap-anywhere">
                     <a
                       href={`#/documents/${r.doc_code}`}
                       className="outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/40"
@@ -538,7 +539,7 @@ export function DocumentList({
                       {r.title}
                     </a>
                   </p>
-                  <p className="text-xs text-muted-foreground tabular-nums">
+                  <p className="text-xs text-muted-foreground tabular-nums wrap-anywhere">
                     {r.sender ?? "unknown office"} · Received {r.received_date}
                     {r.due_date ? ` · Due ${r.due_date}` : ""}
                     {r.priority !== "Usual" && <span className="ml-1.5 font-medium text-pending">· {r.priority}</span>}
@@ -553,36 +554,28 @@ export function DocumentList({
               ))}
             </ul>
 
-            <div className="hidden overflow-x-auto sm:block print:block" aria-busy={state.refreshing || undefined}>
-              <Table>
+            <div className="hidden @3xl:block print:block" aria-busy={state.refreshing || undefined}>
+              <Table className="table-fixed">
+                <caption className="sr-only">{meta.title}: document, sender, received date, due date, and status.</caption>
                 <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-px pl-6">Doc. Code</TableHead>
-                    <TableHead className="min-w-52">Subject</TableHead>
-                    <TableHead className="hidden md:table-cell print:table-cell">From</TableHead>
-                    <TableHead className="hidden w-px lg:table-cell print:table-cell">Received</TableHead>
-                    <TableHead className="w-px">Due</TableHead>
-                    <TableHead className="w-px pr-6">Status</TableHead>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead scope="col" className="w-[34%] pl-6">Document</TableHead>
+                    <TableHead scope="col" className="w-[25%]">Sender office</TableHead>
+                    <TableHead scope="col" className="w-[13%]">Received</TableHead>
+                    <TableHead scope="col" className="w-[14%]">Due date</TableHead>
+                    <TableHead scope="col" className="w-[14%] pr-6">Status</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {rows.map((r) => (
                     <TableRow key={r.id}>
-                      <TableCell className="pl-6 font-mono text-xs whitespace-nowrap">
+                      <TableCell className="pl-6 whitespace-normal">
                         <a
                           href={`#/documents/${r.doc_code}`}
-                          className="underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/40"
+                           className="block min-h-11 space-y-1 py-1 underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          {r.doc_code}
-                        </a>
-                      </TableCell>
-                      <TableCell className="max-w-[26rem] whitespace-normal">
-                        <a
-                          href={`#/documents/${r.doc_code}`}
-                          title={r.title}
-                          className="outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/40"
-                        >
-                          {r.title}
+                          <span className="block font-mono text-xs wrap-anywhere">{r.doc_code}</span>
+                          <span className="block font-medium wrap-anywhere">{r.title}</span>
                         </a>
                         {r.priority !== "Usual" && (
                           <span className="ml-2 text-xs text-pending">{r.priority}</span>
@@ -591,16 +584,16 @@ export function DocumentList({
                           <span className="ml-2 text-xs text-destructive">withdrawn</span>
                         )}
                       </TableCell>
-                      <TableCell className="hidden md:table-cell print:table-cell text-muted-foreground">
+                      <TableCell className="text-muted-foreground whitespace-normal wrap-anywhere">
                         {r.sender ?? "unknown office"}
                       </TableCell>
-                      <TableCell className="hidden lg:table-cell print:table-cell tabular-nums">{r.received_date}</TableCell>
-                      <TableCell className="tabular-nums">
-                        {r.due_date ?? <span className="text-muted-foreground">none</span>}
+                      <TableCell className="text-xs tabular-nums whitespace-normal">{r.received_date}</TableCell>
+                      <TableCell className="text-xs tabular-nums whitespace-normal">
+                        {r.due_date ?? <span className="text-muted-foreground">No due date</span>}
                         {isOverdue(r.due_date, r.rollup_bucket, today) ? (
-                          <span className="ml-2 text-xs font-medium text-destructive">overdue</span>
+                           <span className="mt-1 block text-xs font-medium text-destructive">Overdue</span>
                         ) : r.due_date === today && r.rollup_bucket === "pending" ? (
-                          <span className="ml-2 text-xs font-medium text-pending">due today</span>
+                           <span className="mt-1 block text-xs font-medium text-pending">Due today</span>
                         ) : null}
                       </TableCell>
                       <TableCell className="pr-6">
@@ -612,12 +605,12 @@ export function DocumentList({
               </Table>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6 print:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 pt-4 sm:px-6 print:hidden">
               <div className="flex items-center gap-3">
                 <Button
                   variant="outline"
                   size="sm"
-                  className="min-h-11 sm:min-h-9"
+                   className="min-h-11"
                   disabled={page === 0}
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
                 >
@@ -627,7 +620,7 @@ export function DocumentList({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="min-h-11 sm:min-h-9"
+                   className="min-h-11"
                   disabled={rows.length < PAGE}
                   onClick={() => setPage((p) => p + 1)}
                 >

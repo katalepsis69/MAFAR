@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Failed } from "@/components/states";
 import { field } from "@/components/field";
+import { TagField } from "@/components/tag-field";
+import { parseTags } from "@/shared/tags";
 
 /**
  * S-03 then S-04, the two-step registration the wireframes specify (FR-DOC-05, UC-01).
@@ -35,6 +37,7 @@ export function CreateFile({ user }: { user: SessionUser }) {
     // A Record Officer registers from their own office unless they change it (S-04).
     sender_office_id: user.office_id ? String(user.office_id) : "",
     recipient_office_ids: [] as string[],
+    information_office_ids: [] as string[],
     date_of_letter: "",
     received_date: manilaToday(),
     due_date: "",
@@ -128,12 +131,10 @@ export function CreateFile({ user }: { user: SessionUser }) {
           ...form,
           sender_office_id: Number(form.sender_office_id),
           recipient_office_ids: form.recipient_office_ids.map(Number),
+          information_office_ids: form.information_office_ids.map(Number),
           date_of_letter: form.date_of_letter || null,
           due_date: form.due_date || null,
-          tags: form.tags
-            .split(",")
-            .map((t) => t.trim())
-            .filter(Boolean),
+          tags: parseTags(form.tags),
         },
         files,
       );
@@ -149,26 +150,24 @@ export function CreateFile({ user }: { user: SessionUser }) {
 
   if (step === 1) {
     return (
-      <Card>
-        <CardHeader className="px-6">
+      <Card className="@container mx-auto max-w-6xl">
+        <CardHeader className="space-y-3 px-4 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="text-2xl font-semibold">Create File</h1>
-            <span className="rounded-md border bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
-              Step 1 of 2 · Scan
-            </span>
+            <span className="text-sm text-muted-foreground">Step 1 of 2</span>
           </div>
-          <CardTitle className="mt-1 text-base">Scan or attach the document</CardTitle>
+          <CreateProgress step={1} />
+          <CardTitle className="pt-2 text-base"><h2>Attach the document</h2></CardTitle>
           <CardDescription>
-            Attach the scans or the PDF now. They stay on this computer until you press Save,
-            so leaving this form uploads nothing.
+            Add scanned pages or a PDF. You can also continue without attachments.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4 px-6">
+        <CardContent className="space-y-5 px-4 sm:px-6">
           {error && <Failed message={error} onRetry={() => { setError(null); void loadRefs(); }} />}
 
           <label
             className={
-              "block cursor-pointer rounded-lg border-2 border-dashed p-6 transition-colors " +
+              "block cursor-pointer rounded-lg border-2 border-dashed p-4 transition-colors sm:p-6 " +
               (dragging ? "border-primary bg-muted/60" : "border-border bg-muted/20 hover:bg-muted/40")
             }
             onDragOver={(e) => {
@@ -182,9 +181,9 @@ export function CreateFile({ user }: { user: SessionUser }) {
               addFiles(e.dataTransfer.files);
             }}
           >
-            <span className="block text-sm font-medium">Drop PDF, JPG, or PNG files here, or choose files</span>
+            <span className="block text-base font-medium">Choose files or drop them here</span>
             <span className="mt-1 block text-xs text-muted-foreground">
-              Up to 20 MB per file. The server checks file bytes, not the extension.
+              PDF, JPG, or PNG. Up to 20 MB per file.
             </span>
             <input
               type="file"
@@ -192,34 +191,35 @@ export function CreateFile({ user }: { user: SessionUser }) {
               multiple
               accept=".pdf,.jpg,.jpeg,.png"
               onChange={(e) => addFiles(e.target.files)}
-              className="mt-3 block w-full text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-card file:px-4 file:font-medium hover:file:bg-muted"
+              className="mt-4 block min-h-11 w-full min-w-0 text-sm file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-card file:px-4 file:font-medium hover:file:bg-muted"
             />
           </label>
 
           {files.length > 0 && (
             <div className="space-y-2 rounded-lg border p-3">
-              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span className="font-medium tabular-nums">
                   {files.length} {files.length === 1 ? "file" : "files"} attached
                 </span>
-                <Button type="button" variant="ghost" size="sm" className="min-h-11 sm:min-h-9" onClick={() => setFiles([])}>
+                <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={() => setFiles([])}>
                   Clear all
                 </Button>
               </div>
               <ul className="divide-y">
                 {files.map((f, i) => (
-                  <li key={`${f.name}-${i}`} className="flex items-center justify-between gap-3 py-1.5 text-sm">
-                    <span className="truncate">
-                      {f.name}{" "}
-                      <span className="tabular-nums text-muted-foreground">
-                        ({f.size < 1024 ? `${f.size} B` : `${(f.size / 1024).toFixed(0)} kB`})
-                      </span>
-                    </span>
+                  <li key={`${f.name}-${i}`} className="flex items-center justify-between gap-3 py-2 text-sm">
+                    <div className="min-w-0">
+                      <p className="wrap-anywhere font-medium">{f.name}</p>
+                      <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+                        {f.size < 1024 ? `${f.size} B` : f.size < 1024 * 1024 ? `${Math.round(f.size / 1024)} kB` : `${(f.size / (1024 * 1024)).toFixed(1)} MB`}
+                      </p>
+                    </div>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="min-h-11 shrink-0 sm:min-h-9"
+                      className="min-h-11 shrink-0"
+                      aria-label={`Remove ${f.name}`}
                       onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
                     >
                       Remove
@@ -230,11 +230,12 @@ export function CreateFile({ user }: { user: SessionUser }) {
             </div>
           )}
 
-          <div className="flex flex-wrap gap-3 pt-1">
+          <p className="text-sm text-muted-foreground">Files stay on this computer until you save the document in step 2.</p>
+          <div className="flex flex-wrap gap-3 border-t pt-4">
             <Button type="button" onClick={() => goStep(2)} className="min-h-11">
               {files.length > 0
                 ? `Continue with ${files.length} ${files.length === 1 ? "file" : "files"}`
-                : "Skip scanning and add details"}
+                 : "Continue without files"}
             </Button>
             <Button type="button" variant="outline" className="min-h-11" onClick={() => go("/")}>
               Cancel
@@ -245,29 +246,32 @@ export function CreateFile({ user }: { user: SessionUser }) {
     );
   }
 
-  const label = "block space-y-1 text-sm font-medium";
+  const label = "block min-w-0 space-y-1.5 text-sm font-medium";
 
   return (
-    <form onSubmit={save}>
-      <Card>
-        <CardHeader className="px-6">
+    <form onSubmit={save} className="mx-auto max-w-6xl">
+      <Card className="@container">
+        <CardHeader className="space-y-3 px-4 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="text-2xl font-semibold">Create File</h1>
-            <span className="rounded-md border bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
-              Step 2 of 2 · Details
-            </span>
+            <span className="text-sm text-muted-foreground">Step 2 of 2</span>
           </div>
-          <CardDescription className="mt-1">
-            {files.length} {files.length === 1 ? "file" : "files"} attached. Code pattern on save:{" "}
-            <span className="font-mono text-xs text-foreground">{codePattern}</span>
+          <CreateProgress step={2} />
+          <CardDescription>
+            {files.length} {files.length === 1 ? "file" : "files"} attached. Nothing is saved yet.
           </CardDescription>
+          <p className="text-xs text-muted-foreground wrap-anywhere">Code pattern on save: <span className="font-mono text-foreground">{codePattern}</span></p>
         </CardHeader>
-        <CardContent className="space-y-4 px-6">
+        <CardContent className="space-y-6 px-4 sm:px-6">
+          {!refs && !error && <p role="status" className="text-sm text-muted-foreground">Loading office and document type lists.</p>}
           {error && !Object.values(fieldErrors).some(Boolean) && (
             <Failed message={error} onRetry={() => { setError(null); if (!refs) void loadRefs(); }} />
           )}
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <fieldset className="min-w-0 space-y-4 border-t pt-4">
+          <legend className="px-1 text-base font-semibold">Document details</legend>
+          <p className="text-xs text-muted-foreground">Subject, document type, sender office, and received date are required.</p>
+          <div className="grid gap-4 @lg:grid-cols-2 @4xl:grid-cols-4">
             <label className={label}>
               Document type
               <select
@@ -359,10 +363,10 @@ export function CreateFile({ user }: { user: SessionUser }) {
           </label>
 
           <label className={label}>
-            Description
+            <span>Description <span className="font-normal text-muted-foreground">(optional)</span></span>
             <textarea
               name="description"
-              className={`${field} min-h-16`}
+              className={`${field} min-h-24 resize-y`}
               value={form.description}
               onChange={(e) => set("description", e.target.value)}
               maxLength={4000}
@@ -373,8 +377,11 @@ export function CreateFile({ user }: { user: SessionUser }) {
               </span>
             )}
           </label>
+          </fieldset>
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <fieldset className="min-w-0 space-y-4 border-t pt-4">
+          <legend className="px-1 text-base font-semibold">Offices &amp; routing</legend>
+          <div className="grid items-start gap-5 @3xl:grid-cols-2">
             <label className={label}>
               Sender office
               <select
@@ -404,29 +411,67 @@ export function CreateFile({ user }: { user: SessionUser }) {
 
             <fieldset className="space-y-1">
               <legend className="text-sm font-medium">Recipient offices</legend>
-              <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border bg-card p-2">
-                {openOffices.map((o) => (
-                  <label key={o.id} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
-                    <input
-                      type="checkbox"
-                      name="recipient_office_ids"
-                      checked={form.recipient_office_ids.includes(String(o.id))}
-                      onChange={(e) =>
-                        set(
-                          "recipient_office_ids",
-                          e.target.checked
-                            ? [...form.recipient_office_ids, String(o.id)]
-                            : form.recipient_office_ids.filter((x) => x !== String(o.id)),
-                        )
-                      }
-                    />
-                    {o.name}
-                  </label>
-                ))}
+              <p className="pb-2 text-xs text-muted-foreground">{form.recipient_office_ids.length} for action · {form.information_office_ids.length} for information</p>
+              <div className="max-h-60 divide-y overflow-y-auto overscroll-contain rounded-md border bg-card px-3">
+                {openOffices.map((o) => {
+                  const isAction = form.recipient_office_ids.includes(String(o.id));
+                  const isInfo = form.information_office_ids.includes(String(o.id));
+                  return (
+                    <div
+                      key={o.id}
+                      className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1 text-sm"
+                    >
+                      <label className="flex min-h-11 min-w-0 flex-1 basis-48 items-center gap-2 wrap-anywhere">
+                        <input
+                          type="checkbox"
+                          name="recipient_office_ids"
+                          checked={isAction || isInfo}
+                          onChange={(e) => {
+                            set(
+                              "recipient_office_ids",
+                              e.target.checked
+                                ? [...form.recipient_office_ids, String(o.id)]
+                                : form.recipient_office_ids.filter((x) => x !== String(o.id)),
+                            );
+                            set(
+                              "information_office_ids",
+                              form.information_office_ids.filter((x) => x !== String(o.id)),
+                            );
+                          }}
+                        />
+                        {o.name}
+                      </label>
+                      {(isAction || isInfo) && (
+                        <select
+                          aria-label={`Copy kind for ${o.name}`}
+                          className={`${field} max-w-44`}
+                          value={isInfo ? "information" : "action"}
+                          onChange={(e) => {
+                            const wantInfo = e.target.value === "information";
+                            set(
+                              "recipient_office_ids",
+                              wantInfo
+                                ? form.recipient_office_ids.filter((x) => x !== String(o.id))
+                                : [...form.recipient_office_ids, String(o.id)],
+                            );
+                            set(
+                              "information_office_ids",
+                              wantInfo
+                                ? [...form.information_office_ids, String(o.id)]
+                                : form.information_office_ids.filter((x) => x !== String(o.id)),
+                            );
+                          }}
+                        >
+                          <option value="action">For action</option>
+                          <option value="information">For information</option>
+                        </select>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-              <span className="text-xs text-muted-foreground">
-                Leave empty to register as Logged and route later.
-              </span>
+              <p className="pt-2 text-xs text-muted-foreground">For action requests a response. For information sends a copy without requesting action.</p>
+              <p className="text-xs text-muted-foreground">Leave all offices unchecked to save as Logged and route later.</p>
               {fieldErrors.recipient_office_ids && (
                 <span className="block text-sm text-destructive" role="alert">
                   {fieldErrors.recipient_office_ids}
@@ -434,10 +479,13 @@ export function CreateFile({ user }: { user: SessionUser }) {
               )}
             </fieldset>
           </div>
+          </fieldset>
 
-          <div className="grid gap-4 md:grid-cols-3">
+          <fieldset className="min-w-0 space-y-4 border-t pt-4">
+          <legend className="px-1 text-base font-semibold">Document dates</legend>
+          <div className="grid gap-4 @2xl:grid-cols-3">
             <label className={label}>
-              Date of letter
+              <span>Date of letter <span className="font-normal text-muted-foreground">(optional)</span></span>
               <input
                 type="date"
                 name="date_of_letter"
@@ -465,7 +513,7 @@ export function CreateFile({ user }: { user: SessionUser }) {
               />
             </label>
             <label className={label}>
-              Due date
+              <span>Due date <span className="font-normal text-muted-foreground">(optional)</span></span>
               <input
                 type="date"
                 name="due_date"
@@ -485,26 +533,12 @@ export function CreateFile({ user }: { user: SessionUser }) {
               {fieldErrors.received_date}
             </p>
           )}
+          </fieldset>
 
-          <label className={label}>
-            Tags
-            <input
-              name="tags"
-              className={field}
-              value={form.tags}
-              onChange={(e) => set("tags", e.target.value)}
-              placeholder="comma, separated, labels"
-            />
-            <span className="text-xs font-normal text-muted-foreground">Optional, comma separated.</span>
-            {fieldErrors.tags && (
-              <span className="block text-sm font-normal text-destructive" role="alert">
-                {fieldErrors.tags}
-              </span>
-            )}
-          </label>
+          <TagField value={form.tags} onChange={(value) => set("tags", value)} error={fieldErrors.tags} />
 
-          <div className="flex flex-wrap gap-3 pt-1">
-            <Button type="submit" disabled={busy} className="min-h-11">
+          <div className="flex flex-wrap gap-3 border-t pt-4">
+            <Button type="submit" disabled={busy || !refs} className="min-h-11">
               {busy
                 ? "Saving"
                 : `Save ${files.length ? `and upload ${files.length} ${files.length === 1 ? "file" : "files"}` : "document"}`}
@@ -519,5 +553,21 @@ export function CreateFile({ user }: { user: SessionUser }) {
         </CardContent>
       </Card>
     </form>
+  );
+}
+
+function CreateProgress({ step }: { step: 1 | 2 }) {
+  return (
+    <ol aria-label="Registration steps" className="flex flex-wrap gap-x-6 gap-y-2 border-b pb-4 text-sm">
+      {["Attach files", "Add details"].map((name, index) => (
+        <li key={name} aria-current={step === index + 1 ? "step" : undefined}
+          className={`flex items-center gap-2 ${step === index + 1 ? "font-semibold" : "text-muted-foreground"}`}>
+          <span aria-hidden className={`grid size-7 place-items-center rounded-md border text-xs ${step === index + 1 ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}>
+            {index + 1}
+          </span>
+          {name}
+        </li>
+      ))}
+    </ol>
   );
 }

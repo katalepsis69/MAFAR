@@ -26,6 +26,9 @@ export function registerWorkflowRoutes(app: Hono<AppEnv>) {
           recipient_office_ids: Array.isArray(body.recipient_office_ids)
             ? body.recipient_office_ids.map(Number)
             : undefined,
+          information_office_ids: Array.isArray(body.information_office_ids)
+            ? body.information_office_ids.map(Number)
+            : undefined,
           endorse_to_office_id:
             typeof body.endorse_to_office_id === "number" ? body.endorse_to_office_id : undefined,
         },

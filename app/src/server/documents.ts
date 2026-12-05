@@ -26,6 +26,8 @@ export const registrationSchema = z
     description: z.string().trim().max(4000).default(""),
     sender_office_id: z.coerce.number().int().positive(),
     recipient_office_ids: z.array(z.coerce.number().int().positive()).default([]),
+    // A copy sent so an office knows the document exists, with no answer owed (§4.4.1).
+    information_office_ids: z.array(z.coerce.number().int().positive()).default([]),
     date_of_letter: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
     received_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
@@ -69,6 +71,7 @@ interface ResolvedRefs {
   statusPendingId: number;
   senderName: string;
   recipients: { id: number; name: string }[];
+  information: { id: number; name: string }[];
 }
 
 function resolveRefs(db: Database, f: Registration): ResolvedRefs {
@@ -99,24 +102,28 @@ function resolveRefs(db: Database, f: Registration): ResolvedRefs {
     ]);
   }
 
-  const uniqueRecipientIds = [...new Set(f.recipient_office_ids)];
-  let recipients: { id: number; name: string }[] = [];
-  if (uniqueRecipientIds.length) {
-    const placeholders = uniqueRecipientIds.map(() => "?").join(",");
-    recipients = db
+  const activeOffices = (ids: number[], path: string) => {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return [] as { id: number; name: string }[];
+    const placeholders = unique.map(() => "?").join(",");
+    const rows = db
       .query<{ id: number; name: string }, number[]>(
         `SELECT id, name FROM offices WHERE id IN (${placeholders}) AND is_active = 1`,
       )
-      .all(...uniqueRecipientIds);
-    if (recipients.length !== uniqueRecipientIds.length) {
+      .all(...unique);
+    if (rows.length !== unique.length) {
       throw new RejectRequest([
         {
-          path: "recipient_office_ids",
+          path,
           message: "Every recipient must be an active office in the directory (FR-DOC-04).",
         },
       ]);
     }
-  }
+    return rows;
+  };
+
+  const recipients = activeOffices(f.recipient_office_ids, "recipient_office_ids");
+  const information = activeOffices(f.information_office_ids, "information_office_ids");
 
   const idOf = (code: string) =>
     db.query<{ id: number }, [string]>("SELECT id FROM document_statuses WHERE code = ?").get(code)!.id;
@@ -128,6 +135,7 @@ function resolveRefs(db: Database, f: Registration): ResolvedRefs {
     statusPendingId: idOf("pending"),
     senderName: sender.name,
     recipients,
+    information,
   };
 }
 
@@ -201,8 +209,9 @@ export async function registerDocument(
 
     // §4.4.1: recipients present means the same save also routes it, so the row is born
     // Pending with recipient rows, routing log and notifications. Without recipients it
-    // stays Logged for the Record Officer to route later.
-    const routed = refs.recipients.length > 0;
+    // stays Logged for the Record Officer to route later. An information copy counts as
+    // routing: a circular the office is merely told about has left the registry desk.
+    const routed = refs.recipients.length + refs.information.length > 0;
 
     const inserted = db
       .query<{ id: number }, (string | number | null)[]>(
@@ -249,19 +258,36 @@ export async function registerDocument(
       ).run(docId, f.stored_name, f.original_name, f.mime, f.bytes, user.id, now);
     }
 
-    for (const r of refs.recipients) {
+    // One list, because the two kinds differ only in what the receiving office owes. An office
+    // named in both lists is an action copy: the higher obligation wins.
+    const distributed = [
+      ...refs.recipients.map((r) => ({ ...r, forInformation: false })),
+      ...refs.information
+        .filter((r) => !refs.recipients.some((a) => a.id === r.id))
+        .map((r) => ({ ...r, forInformation: true })),
+    ];
+
+    for (const r of distributed) {
+      const remarks = r.forInformation ? "For information only" : null;
       db.query(
-        `INSERT INTO document_recipients (document_id, office_id, action_state) VALUES (?, ?, 'pending')`,
-      ).run(docId, r.id);
+        `INSERT INTO document_recipients (document_id, office_id, action_state) VALUES (?, ?, ?)`,
+      ).run(docId, r.id, r.forInformation ? "information" : "pending");
 
       db.query(
         `INSERT INTO routing_logs
-           (document_id, from_status, to_status, from_office_id, to_office_id, actor_user_id, actor_role, acted_at_utc)
-         VALUES (?, 'logged', 'pending', ?, ?, ?, ?, ?)`,
-      ).run(docId, form.sender_office_id, r.id, user.id, user.role, now);
+           (document_id, from_status, to_status, from_office_id, to_office_id, actor_user_id, actor_role, acted_at_utc, remarks)
+         VALUES (?, 'logged', 'pending', ?, ?, ?, ?, ?, ?)`,
+      ).run(docId, form.sender_office_id, r.id, user.id, user.role, now, remarks);
 
       // FR-NOT-01: every active user of the holder office, not one addressee, per [A9].
-      notifyOffice(db, r.id, docId, `Document ${docCode} routed to ${r.name}`);
+      notifyOffice(
+        db,
+        r.id,
+        docId,
+        r.forInformation
+          ? `Document ${docCode} sent to ${r.name} for information`
+          : `Document ${docCode} routed to ${r.name}`,
+      );
 
       // The same save both creates and routes, so the route needs its own transition audit
       // row. Criterion 7 promises the audit trail matches the routing log exactly, and a
@@ -275,7 +301,7 @@ export async function registerDocument(
         entity_id: docId,
         doc_code: docCode,
         old: { status: "logged" },
-        new: { status: "pending", action: "route", to_office: r.id, remarks: null },
+        new: { status: "pending", action: "route", to_office: r.id, remarks },
       });
     }
 
@@ -304,7 +330,7 @@ export async function registerDocument(
   return {
     doc_code: docCode,
     id: docId,
-    status: refs.recipients.length ? "pending" : "logged",
+    status: refs.recipients.length || refs.information.length ? "pending" : "logged",
     attachments: written,
   };
 }
@@ -549,7 +575,15 @@ export interface DocumentFields {
 }
 
 export type DocumentDetail = DocumentFields & {
-  recipients: { office_id: number; office: string; action_state: string; remarks: string | null }[];
+  recipients: {
+    office_id: number;
+    office: string;
+    action_state: string;
+    remarks: string | null;
+    acted_at_utc: string | null;
+    acted_by: string | null;
+    can_answer: { name: string | null; role: string }[];
+  }[];
   history: {
     from_status: string | null;
     to_status: string;
@@ -597,13 +631,50 @@ export function getDocumentByCode(
   if (doc.is_withdrawn === 1 && !WITHDRAWN_VISIBLE_ROLES.has(user.role)) return null;
 
   const id = doc.id;
-  const recipients = db
-    .query<{ office_id: number; office: string; action_state: string; remarks: string | null }, [number]>(
-      `SELECT dr.office_id, o.name AS office, dr.action_state, dr.remarks
-         FROM document_recipients dr JOIN offices o ON o.id = dr.office_id
+  const holders = db
+    .query<
+      {
+        office_id: number;
+        office: string;
+        action_state: string;
+        remarks: string | null;
+        acted_at_utc: string | null;
+        acted_by: string | null;
+      },
+      [number]
+    >(
+      `SELECT dr.office_id, o.name AS office, dr.action_state, dr.remarks, dr.acted_at_utc,
+              u.full_name AS acted_by
+         FROM document_recipients dr
+         JOIN offices o ON o.id = dr.office_id
+         LEFT JOIN users u ON u.id = dr.acted_by_user_id
         WHERE dr.document_id = ? ORDER BY o.name`,
     )
     .all(id);
+
+  // Whose turn it is. The records desk is barred from answering a held copy, so it is left out
+  // here rather than listed and then refused on the click. A name is given only for the
+  // viewer's own office: another office's staff list is not this screen's business, so those
+  // holders are described by role instead.
+  const answerers = db
+    .query<{ office_id: number; name: string; role: string }, [number]>(
+      `SELECT dr.office_id, us.full_name AS name, us.role
+         FROM document_recipients dr
+         JOIN documents d ON d.id = dr.document_id
+         JOIN document_statuses ds ON ds.id = d.status_id
+         JOIN users us ON us.office_id = dr.office_id AND us.is_active = 1
+        WHERE dr.document_id = ? AND dr.action_state = 'pending'
+          AND ds.code IN ('pending','endorsed') AND us.role <> 'R1'
+        ORDER BY us.id`,
+    )
+    .all(id);
+
+  const recipients = holders.map((h) => ({
+    ...h,
+    can_answer: answerers
+      .filter((a) => a.office_id === h.office_id)
+      .map((a) => ({ name: a.office_id === user.office_id ? a.name : null, role: a.role })),
+  }));
   const history = db
     .query<DocumentDetail["history"][number], [number]>(
       `SELECT r.from_status, r.to_status, r.acted_at_utc, u.full_name AS actor, r.actor_role,

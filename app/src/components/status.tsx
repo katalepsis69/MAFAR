@@ -1,17 +1,5 @@
-import { Badge } from "@/components/ui/badge";
-
-const LABEL: Record<string, string> = {
-  logged: "Logged",
-  pending: "Pending",
-  endorsed: "Endorsed",
-  returned: "Returned",
-  approved: "Approved",
-  disapproved: "Disapproved",
-  released: "Released",
-  closed: "Closed",
-  cancelled: "Cancelled",
-  archived: "Archived",
-};
+import { Badge } from "./ui/badge";
+import { statusLabel } from "../shared/wording";
 
 const CLASS: Record<string, string> = {
   logged: "text-pending",
@@ -41,7 +29,7 @@ export function StatusBadge({ status, bucket }: { status: string; bucket?: strin
         : "border-pending/40";
   return (
     <Badge variant="outline" className={`bg-card ${border} ${CLASS[status] ?? ""}`}>
-      {LABEL[status] ?? status}
+      {statusLabel(status)}
     </Badge>
   );
 }

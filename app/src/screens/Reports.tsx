@@ -5,7 +5,7 @@ import { manilaToday } from "@/clock";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, Failed, Loading } from "@/components/states";
-import { StatusBadge } from "@/components/status";
+import { ReportTable } from "@/components/report-table";
 import { fieldInline } from "@/components/field";
 import { RollupBars } from "@/components/charts";
 
@@ -15,28 +15,6 @@ const KINDS: { kind: ReportKind; label: string; why: string }[] = [
   { kind: "coa", label: "COA documents", why: "The types marked for the Commission on Audit." },
   { kind: "workload", label: "Per-office workload", why: "Held, still owed, acted and returned, per office." },
 ];
-
-/** Human headers for the log columns; anything not listed falls back to its field name. */
-const COLUMN_LABELS: Record<string, string> = {
-  doc_code: "Doc. code",
-  title: "Subject",
-  priority: "Priority",
-  received_date: "Received",
-  due_date: "Due",
-  date_of_letter: "Letter date",
-  status: "Status",
-  type_name: "Type",
-  sender: "Sender office",
-  office: "Office",
-  level: "Level",
-  documents_held: "Documents held",
-  still_owed: "Still owed",
-  acted: "Acted",
-  returned: "Returned",
-};
-
-/** Columns that repeat another column or carry a raw flag: dropped from the screen. */
-const HIDDEN_COLUMNS = new Set(["rollup_bucket", "type_code", "is_coa"]);
 
 function shiftDays(ymd: string, delta: number): string {
   const [y, m, d] = ymd.split("-").map(Number);
@@ -95,34 +73,34 @@ export function Reports() {
 
   return (
     <div className="space-y-6">
-      <Card className="print:border-0">
+      <Card className="@container min-w-0 print:border-0">
         <CardHeader className="px-4 sm:px-6">
           <h1 className="text-2xl font-semibold">Reports</h1>
           <CardDescription className="mt-1">
-            Counts and logs for your scope. Export as CSV or Excel, or print to PDF.
+            Document outcomes and office activity in your scope. Use one received-date range for the overview and logs.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6 px-4 sm:px-6">
-          <div className="flex flex-wrap items-end justify-between gap-4 print:hidden">
-            <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:flex-wrap sm:items-end">
+          <div className="flex flex-wrap items-end gap-4 border-y py-4 print:hidden">
+            <div className="grid w-full grid-cols-1 gap-3 @lg:w-auto @lg:grid-cols-2">
               <label className="block space-y-1 text-xs text-muted-foreground">
-                <span className="block">From</span>
+                <span className="block">Received from</span>
                 <input
                   type="date"
                   name="from"
                   aria-label="Received from"
-                  className={`${fieldInline} w-full sm:w-auto`}
+                  className={`${fieldInline} w-full min-w-0`}
                   value={period.from}
                   onChange={(e) => setPeriod({ ...period, from: e.target.value })}
                 />
               </label>
               <label className="block space-y-1 text-xs text-muted-foreground">
-                <span className="block">To</span>
+                <span className="block">Received to</span>
                 <input
                   type="date"
                   name="to"
                   aria-label="Received to"
-                  className={`${fieldInline} w-full sm:w-auto`}
+                  className={`${fieldInline} w-full min-w-0`}
                   value={period.to}
                   onChange={(e) => setPeriod({ ...period, to: e.target.value })}
                 />
@@ -131,7 +109,7 @@ export function Reports() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="col-span-2 min-h-11 sm:col-span-1"
+                  className="min-h-11 justify-self-start @lg:col-span-2"
                   onClick={() => setPeriod({ from: "", to: "" })}
                 >
                   Clear
@@ -148,7 +126,7 @@ export function Reports() {
                     size="sm"
                     variant={activePreset ? "default" : "outline"}
                     aria-pressed={activePreset}
-                    className="min-h-11 sm:min-h-9"
+                    className="min-h-11"
                     onClick={() => setPeriod({ from: p.from, to: p.to })}
                   >
                     {p.label}
@@ -158,12 +136,17 @@ export function Reports() {
             </div>
           </div>
 
+          <p className="text-sm text-muted-foreground">
+            Received: <span className="font-medium text-foreground tabular-nums">{period.from || period.to ? `${period.from || "Any start date"} to ${period.to || "Any end date"}` : "All dates"}</span>
+            {" · "}Overview includes all document types in your scope.
+          </p>
+
           {index && (
             <div className="space-y-6">
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-4">
                 <a
                   href={`#/documents?${new URLSearchParams({ view: "all", ...periodParams() }).toString()}`}
-                  className="block rounded-lg border px-4 py-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                   className="block rounded-lg border px-4 py-3 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <p className="text-xs font-medium text-muted-foreground">Total in period</p>
                   <p className="mt-1 text-2xl font-semibold tabular-nums">{totalN.toLocaleString()}</p>
@@ -180,7 +163,7 @@ export function Reports() {
                     <a
                       key={b.key}
                       href={`#/documents?${qs.toString()}`}
-                      className="block rounded-lg border px-4 py-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                       className="block rounded-lg border px-4 py-3 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     >
                       <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                         <span aria-hidden className={`size-2 rounded-full ${b.dot}`} />
@@ -199,9 +182,9 @@ export function Reports() {
                 })}
               </div>
 
-              <div className="grid items-start gap-6 lg:grid-cols-12">
-                <div className="lg:col-span-5">
-                  <p className="text-sm font-medium">By outcome</p>
+              <div className="grid items-start gap-6 @3xl:grid-cols-2">
+                <section className="min-w-0 border-t pt-4">
+                  <h2 className="text-sm font-semibold">By outcome</h2>
                   <p className="text-xs text-muted-foreground">
                     {period.from || period.to
                       ? "Counted over the period above."
@@ -209,7 +192,7 @@ export function Reports() {
                   </p>
                   <div className="mt-2">
                     <RollupBars
-                      height={180}
+                      height={200}
                       data={[
                         { key: "approved", label: "Approved", value: approvedN },
                         { key: "pending", label: "Pending", value: pendingN },
@@ -217,20 +200,19 @@ export function Reports() {
                       ]}
                     />
                   </div>
-                </div>
+                </section>
 
-                <div className="grid gap-6 md:grid-cols-3 lg:col-span-7">
-                  <div>
-                    <p className="text-sm font-medium">By document type</p>
+                  <section className="min-w-0 border-t pt-4">
+                    <h2 className="text-sm font-semibold">By document type</h2>
                     {typeRows.length > 0 ? (
                       <ul className="mt-3 space-y-2.5 text-sm">
                         {typeRows.map((t) => (
                           <li key={t.type_code} className="space-y-1">
-                            <div className="flex justify-between gap-2">
-                              <span>
+                            <div className="flex justify-between gap-3">
+                              <span className="min-w-0 wrap-anywhere">
                                 {t.name} <span className="font-mono text-xs text-muted-foreground">{t.type_code}</span>
                               </span>
-                              <span className="font-medium tabular-nums">{t.n}</span>
+                               <span className="shrink-0 font-medium tabular-nums">{t.n}</span>
                             </div>
                             <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                               <div className="h-full bg-primary" style={{ width: `${(t.n / typeMax) * 100}%` }} />
@@ -245,17 +227,17 @@ export function Reports() {
                           : "Nothing was received in this period."}
                       </p>
                     )}
-                  </div>
+                  </section>
 
-                  <div>
-                    <p className="text-sm font-medium">By office</p>
+                  <section className="min-w-0 border-t pt-4">
+                    <h2 className="text-sm font-semibold">By sender office</h2>
                     {officeRows.length > 0 ? (
                       <ul className="mt-3 space-y-2.5 text-sm">
                         {officeRows.map((o) => (
                           <li key={o.office} className="space-y-1">
-                            <div className="flex justify-between gap-2">
-                              <span>{o.office}</span>
-                              <span className="font-medium tabular-nums">{o.n}</span>
+                            <div className="flex justify-between gap-3">
+                              <span className="min-w-0 wrap-anywhere">{o.office}</span>
+                              <span className="shrink-0 font-medium tabular-nums">{o.n}</span>
                             </div>
                             <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                               <div className="h-full bg-primary" style={{ width: `${(o.n / officeMax) * 100}%` }} />
@@ -268,10 +250,10 @@ export function Reports() {
                         Nothing was raised by an office in this period.
                       </p>
                     )}
-                  </div>
+                  </section>
 
-                  <div>
-                    <p className="text-sm font-medium">By month received</p>
+                  <section className="min-w-0 border-t pt-4">
+                    <h2 className="text-sm font-semibold">By month received</h2>
                     {index.byMonth.length > 0 ? (
                       <ul className="mt-3 space-y-2.5 text-sm">
                         {index.byMonth.map((m) => (
@@ -289,15 +271,14 @@ export function Reports() {
                     ) : (
                       <p className="mt-2 text-sm text-muted-foreground">Nothing received in this period.</p>
                     )}
-                  </div>
-                </div>
+                  </section>
               </div>
             </div>
           )}
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="@container min-w-0">
         <CardHeader className="flex flex-col gap-4 px-4 sm:px-6">
           <div className="hidden border-b pb-2 text-xs text-muted-foreground print:block">
             MAFAR Document Management · {meta.label} ·{" "}
@@ -309,21 +290,21 @@ export function Reports() {
 
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <CardTitle>{meta.label}</CardTitle>
+              <CardTitle><h2 className="font-semibold">{meta.label}</h2></CardTitle>
               <CardDescription className="mt-1">{meta.why}</CardDescription>
             </div>
             <div className="flex flex-wrap gap-2 print:hidden">
-              <Button asChild size="sm" variant="outline" className="min-h-11 sm:min-h-9">
+              <Button asChild size="sm" variant="outline" className="min-h-11">
                 <a href={`/api/reports/${kind}?${new URLSearchParams({ ...periodParams(), format: "csv" })}`} download>
                   Download CSV
                 </a>
               </Button>
-              <Button asChild size="sm" variant="outline" className="min-h-11 sm:min-h-9">
+              <Button asChild size="sm" variant="outline" className="min-h-11">
                 <a href={`/api/reports/${kind}?${new URLSearchParams({ ...periodParams(), format: "excel" })}`} download>
                   Download Excel
                 </a>
               </Button>
-              <Button size="sm" variant="outline" className="min-h-11 sm:min-h-9" onClick={() => window.print()}>
+              <Button size="sm" variant="outline" className="min-h-11" onClick={() => window.print()}>
                 Print / Save PDF
               </Button>
             </div>
@@ -336,7 +317,7 @@ export function Reports() {
                 size="sm"
                 variant={k.kind === kind ? "default" : "outline"}
                 aria-pressed={k.kind === kind}
-                className="min-h-11 sm:min-h-9"
+                className="min-h-11"
                 onClick={() => setKind(k.kind)}
               >
                 {k.label}
@@ -361,126 +342,7 @@ export function Reports() {
           )}
           {ready && active.length > 0 && (
             <>
-              <ul
-                className="divide-y border-t sm:hidden print:hidden"
-                aria-busy={(state.kind === "ready" && state.refreshing) || undefined}
-              >
-                {active.map((row, i) => {
-                  const cols = ready.columns.filter((c) => !HIDDEN_COLUMNS.has(c));
-                  if ("doc_code" in row && row.doc_code != null) {
-                    const code = String(row.doc_code);
-                    const subject = row.title ?? row.subject ?? "";
-                    const statusVal = row.status != null ? String(row.status) : null;
-                    const bucketVal = typeof row.rollup_bucket === "string" ? row.rollup_bucket : null;
-                    const metaCols = cols.filter((c) => c !== "doc_code" && c !== "title" && c !== "subject" && c !== "status");
-                    return (
-                      <li key={i} className="space-y-1.5 px-4 py-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <a
-                            href={`#/documents/${code}`}
-                            className="font-mono text-xs font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/40"
-                          >
-                            {code}
-                          </a>
-                          {statusVal && bucketVal && <StatusBadge status={statusVal} bucket={bucketVal} />}
-                        </div>
-                        {subject !== "" && (
-                          <p className="text-sm font-medium leading-snug">
-                            <a
-                              href={`#/documents/${code}`}
-                              className="outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/40"
-                            >
-                              {String(subject)}
-                            </a>
-                          </p>
-                        )}
-                        <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                          {metaCols.map((c) => (
-                            <div key={c} className="min-w-0">
-                              <dt className="text-muted-foreground">{COLUMN_LABELS[c] ?? c.replace(/_/g, " ")}</dt>
-                              <dd className="truncate tabular-nums">
-                                {row[c] == null || row[c] === "" ? "none" : String(row[c])}
-                              </dd>
-                            </div>
-                          ))}
-                        </dl>
-                      </li>
-                    );
-                  }
-                  const lead = cols[0];
-                  const rest = cols.slice(1);
-                  return (
-                    <li key={i} className="space-y-1.5 px-4 py-3">
-                      {lead && (
-                        <p className="text-sm font-medium">
-                          {row[lead] == null || row[lead] === "" ? "none" : String(row[lead])}
-                        </p>
-                      )}
-                      <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                        {rest.map((c) => (
-                          <div key={c}>
-                            <dt className="text-muted-foreground">{COLUMN_LABELS[c] ?? c.replace(/_/g, " ")}</dt>
-                            <dd className="font-medium tabular-nums">
-                              {row[c] == null || row[c] === "" ? "none" : String(row[c])}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </li>
-                  );
-                })}
-              </ul>
-
-              <div
-                className="hidden overflow-x-auto px-6 sm:block print:block"
-                aria-busy={(state.kind === "ready" && state.refreshing) || undefined}
-              >
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b text-left text-xs text-muted-foreground">
-                      {ready.columns.filter((c) => !HIDDEN_COLUMNS.has(c)).map((c) => (
-                        <th key={c} scope="col" className="py-2 pr-4 font-medium whitespace-nowrap">
-                          {COLUMN_LABELS[c] ?? c.replace(/_/g, " ")}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {active.map((row, i) => (
-                      <tr key={i} className="border-b last:border-0 hover:bg-muted">
-                        {ready.columns.filter((c) => !HIDDEN_COLUMNS.has(c)).map((c) => (
-                          <td
-                            key={c}
-                            className={
-                              "py-2.5 pr-4 " +
-                              (c === "doc_code" ? "font-mono text-xs whitespace-nowrap" : "tabular-nums")
-                            }
-                          >
-                            {c === "doc_code" && row[c] != null ? (
-                              <a
-                                href={`#/documents/${String(row[c])}`}
-                                className="underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/40"
-                              >
-                                {String(row[c])}
-                              </a>
-                            ) : c === "status" && row[c] != null && typeof row.rollup_bucket === "string" ? (
-                              <StatusBadge status={String(row[c])} bucket={row.rollup_bucket} />
-                            ) : c === "priority" && row[c] !== "Usual" ? (
-                              <span className="font-medium text-pending">{String(row[c])}</span>
-                            ) : c === "still_owed" && Number(row[c]) > 0 ? (
-                              <span className="font-medium text-pending">{String(row[c])}</span>
-                            ) : row[c] == null || row[c] === "" ? (
-                              <span className="text-muted-foreground">none</span>
-                            ) : (
-                              String(row[c])
-                            )}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ReportTable rows={active} columns={ready.columns} refreshing={state.kind === "ready" && state.refreshing} label={meta.label} />
               <p className="px-4 py-3 text-xs text-muted-foreground sm:px-6" role="status">
                 {state.kind === "ready" && state.refreshing
                   ? "Updating report."

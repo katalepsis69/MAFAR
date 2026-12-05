@@ -143,7 +143,15 @@ export interface DocumentDetail {
   is_withdrawn: number;
   withdrawn_reason: string | null;
   withdrawn_at_utc: string | null;
-  recipients: { office_id: number; office: string; action_state: string; remarks: string | null }[];
+  recipients: {
+    office_id: number;
+    office: string;
+    action_state: string;
+    remarks: string | null;
+    acted_at_utc: string | null;
+    acted_by: string | null;
+    can_answer: { name: string | null; role: string }[];
+  }[];
   history: {
     from_status: string | null;
     to_status: string;
