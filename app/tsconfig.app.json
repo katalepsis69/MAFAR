@@ -4,7 +4,7 @@
     "target": "es2023",
     "lib": ["ES2023", "DOM"],
     "module": "esnext",
-    "types": ["vite/client"],
+    "types": ["vite/client", "bun"],
     "allowArbitraryExtensions": true,
     "skipLibCheck": true,
 
@@ -27,6 +27,6 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"],
-  "exclude": ["src/server", "test"]
+  "include": ["src", "test/tracking.test.ts", "test/details.test.ts", "test/reports-ui.test.ts", "test/dashboard-ui.test.tsx", "test/fixtures", "tracking-preview.tsx", "screens-preview.tsx"],
+  "exclude": ["src/server"]
 }

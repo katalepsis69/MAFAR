@@ -19,5 +19,7 @@
     "noFallthroughCasesInSwitch": true,
     "strict": true
   },
-  "include": ["src/server", "src/shared", "scripts", "test"]
+  "include": ["src/server", "src/shared", "scripts", "test"],
+  // Rendered UI tests use the JSX and DOM settings in tsconfig.app.json.
+  "exclude": ["test/tracking.test.ts", "test/details.test.ts", "test/reports-ui.test.ts", "test/dashboard-ui.test.tsx", "test/fixtures"]
 }

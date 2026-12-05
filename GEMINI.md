@@ -10,6 +10,7 @@ Web Document Management System with QR code for the Ministry of Agriculture, Fis
 - `caveman` sets the chat voice for responses (terse, all technical facts kept). Never apply `caveman` to persisted text: code, comments, `docs/*.md`, and commit messages stay plain English.
 - `antislop` core runs during all UI and user-facing copy work (`antislop-ui` + `antislop-human`, `antislop-layoutmobile`, `antislop-copywriting`, `antislop-code`).
 - When the user says "rescan skills", re-run the Phase 2 skill scan and update only the Skill routing section below (keeping `AGENTS.md` and `GEMINI.md` identical).
+- Canonical user-level skill library: `~/.agents/skills/<name>/SKILL.md` (verified across installed tools via `~/.agents/sync-skills.ps1`; see `~/.agents/README.md` for cross-machine setup). Keep `~/.kilo/skills` free of duplicate copies so Kilo's `.kilo` convention is preserved and project `.agents/skills` / `.kilo/skills` overrides still win; tools without native `SKILL.md` loading treat those files as explicit instruction references.
 - Report which skills were actually loaded and used at the end of every run.
 
 ## Skill routing

@@ -144,6 +144,8 @@ Differences from the sheet, and the reason for each:
   going to the full S-13 list; My account opens from the identity chip the wireframe draws
   as [JT] as an account panel, with Change password going to S-12. Neither takes a sidebar row.
 
+The Documents filters use a responsive grid with a wider keyword field and a paired received-date range. Priority filters are labeled separately from the view navigation. The table groups document code and subject in one column, wraps office names, and keeps received date, due date, and status visible. Narrow panels use record cards. Pagination and Clear filters keep their existing behavior.
+
 ### S-03 then S-04 Create File
 ```
 S-03  +-------------------------------+   Your sheet's note:
@@ -178,6 +180,7 @@ Differences from the sheet, and the reason for each:
 - **Due date added.** It is the field behind "approaching deadlines" in MR-4.
 - **Files are attached at S-03 but uploaded at Save**, inside the same transaction that writes the document row. An abandoned form therefore uploads nothing and leaves nothing behind, which is why there is no staging folder and no cleanup job. If overlapping upload time with typing is ever genuinely wanted, that is when staging returns.
 - Native `<input type="date">` and `<select>` are used here, not picker libraries.
+- The two steps show a shared progress indicator. Details are grouped into document details, offices and routing, dates, and tags. Optional tag suggestions are budget, travel, financial report, delivery, and contract; none is selected by default. Clicking a suggestion adds or removes it from the comma-separated tag field. Custom tags remain available, duplicate spellings are combined without changing the first spelling, and the server still enforces 20 tags with at most 60 characters each.
 
 ### S-05 Document Record (not drawn on your sheets)
 ```
@@ -194,6 +197,14 @@ Differences from the sheet, and the reason for each:
 | [ Endorse ][ Approve ][ Disapprove ][ Return ][ Release ]              |
 +------------------------------------------------------------------------+
 ```
+
+The tracking panel starts with the next workflow step and the last recorded activity time. Office responses show separate counts for unanswered action copies, completed responses, and information copies. The newest 3 timeline entries stay visible; Earlier activity expands the remaining entries. Progress reflects recorded milestones: direct archiving does not mark Released as done, and cancellation before routing does not imply an office review or Director decision. The progress list becomes vertical when its panel is narrow. Withdrawn records retain their history without requesting further office responses.
+
+Details are grouped into origin and registration, document dates, and description. The registration timestamp includes Manila time. Tags link to the filtered document list. Attachments show the file count, combined size, readable file types, and individual sizes. Preview opens one PDF or image at a time; Close preview returns focus to its Preview button when opened from the list. Open in new tab uses the same protected file endpoint. Empty descriptions and attachment lists show explicit messages.
+
+### S-09 Reports
+
+The received-date range applies to the overview, selected log, and exports. The overview states its active dates and covers all document types within the user's scope. Outcome, document type, sender office, and month breakdowns form a two-column layout when space permits. The document log groups code, subject, type, and priority; received and letter dates share a column. Sender office, due date, and status remain visible. Office workload retains its separate measures, including zero counts. Narrow panels use cards. CSV and Excel retain the existing export columns, while print uses the grouped table with repeating headers.
 
 ---
 
