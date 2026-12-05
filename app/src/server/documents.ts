@@ -26,6 +26,16 @@ export const registrationSchema = z
     description: z.string().trim().max(4000).default(""),
     sender_office_id: z.coerce.number().int().positive(),
     recipient_office_ids: z.array(z.coerce.number().int().positive()).default([]),
+    // One officer named on every action copy (§4.4.1). An office is where the paper lives; the
+    // named officer is the one person who may answer it.
+    recipient_assignments: z
+      .array(
+        z.object({
+          office_id: z.coerce.number().int().positive(),
+          user_id: z.coerce.number().int().positive(),
+        }),
+      )
+      .default([]),
     // A copy sent so an office knows the document exists, with no answer owed (§4.4.1).
     information_office_ids: z.array(z.coerce.number().int().positive()).default([]),
     date_of_letter: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
@@ -64,6 +74,75 @@ export class RejectRequest extends Error {
   }
 }
 
+/**
+ * Check the officer named on each action copy, and return office to officer.
+ *
+ * One function because registering a document and routing it later are two doors to the same
+ * state, and a rule enforced at only one of them is a rule that can be walked around by using
+ * the other. The roles are R3 and R4 and nothing else: the records desk must not answer what it
+ * routed, and the Provincial Head and the Director are the two steps that come after an answer,
+ * so naming them here would let one signature appear twice on one document.
+ */
+export function resolveAssignments(
+  db: Database,
+  officeIds: number[],
+  assignments: { office_id: number; user_id: number }[],
+): Map<number, number> {
+  const map = new Map<number, number>();
+  // A declaration rather than an arrow const, because TypeScript only narrows the caller's
+  // types through a never-returning function it can see the return type of at the call site.
+  function fail(path: string, message: string): never {
+    throw new RejectRequest([{ path, message }]);
+  }
+
+  for (const a of assignments) {
+    if (!officeIds.includes(a.office_id)) {
+      fail(
+        "recipient_assignments",
+        "An officer is named for an office that is not on the recipient list. Send the copy first, then name who in it answers.",
+      );
+    }
+    if (map.has(a.office_id)) {
+      fail(
+        "recipient_assignments",
+        "That office already has an officer named. An action copy goes to one person, not a list.",
+      );
+    }
+    const officer = db
+      .query<{ full_name: string; role: string; office_id: number | null }, [number]>(
+        "SELECT full_name, role, office_id FROM users WHERE id = ? AND is_active = 1",
+      )
+      .get(a.user_id);
+    if (!officer) {
+      fail("recipient_assignments", "The officer named is not an active account.");
+    }
+    if (officer.office_id !== a.office_id) {
+      fail(
+        "recipient_assignments",
+        `${officer.full_name} belongs to a different office, so they cannot answer a copy held by this one.`,
+      );
+    }
+    if (officer.role !== "R3" && officer.role !== "R4") {
+      fail(
+        "recipient_assignments",
+        `${officer.full_name} is a ${officer.role}, and only an Admin-Finance Officer or a Municipal Officer answers a copy. The records desk routes it, the Provincial Head endorses it, the Director decides it.`,
+      );
+    }
+    map.set(a.office_id, a.user_id);
+  }
+
+  for (const officeId of officeIds) {
+    if (!map.has(officeId)) {
+      fail(
+        "recipient_assignments",
+        "Every office asked to act needs one officer named who will answer it. Offices with no Admin-Finance or Municipal Officer cannot be sent an action copy.",
+      );
+    }
+  }
+
+  return map;
+}
+
 interface ResolvedRefs {
   typeId: number;
   typePrefix: string;
@@ -72,6 +151,7 @@ interface ResolvedRefs {
   senderName: string;
   recipients: { id: number; name: string }[];
   information: { id: number; name: string }[];
+  assigned: Map<number, number>;
 }
 
 function resolveRefs(db: Database, f: Registration): ResolvedRefs {
@@ -124,6 +204,7 @@ function resolveRefs(db: Database, f: Registration): ResolvedRefs {
 
   const recipients = activeOffices(f.recipient_office_ids, "recipient_office_ids");
   const information = activeOffices(f.information_office_ids, "information_office_ids");
+  const assigned = resolveAssignments(db, recipients.map((r) => r.id), f.recipient_assignments);
 
   const idOf = (code: string) =>
     db.query<{ id: number }, [string]>("SELECT id FROM document_statuses WHERE code = ?").get(code)!.id;
@@ -136,6 +217,7 @@ function resolveRefs(db: Database, f: Registration): ResolvedRefs {
     senderName: sender.name,
     recipients,
     information,
+    assigned,
   };
 }
 
@@ -270,8 +352,9 @@ export async function registerDocument(
     for (const r of distributed) {
       const remarks = r.forInformation ? "For information only" : null;
       db.query(
-        `INSERT INTO document_recipients (document_id, office_id, action_state) VALUES (?, ?, ?)`,
-      ).run(docId, r.id, r.forInformation ? "information" : "pending");
+        `INSERT INTO document_recipients (document_id, office_id, action_state, assigned_to_user_id)
+         VALUES (?, ?, ?, ?)`,
+      ).run(docId, r.id, r.forInformation ? "information" : "pending", r.forInformation ? null : refs.assigned.get(r.id)!);
 
       db.query(
         `INSERT INTO routing_logs
@@ -582,6 +665,9 @@ export type DocumentDetail = DocumentFields & {
     remarks: string | null;
     acted_at_utc: string | null;
     acted_by: string | null;
+    assigned_to_user_id: number | null;
+    assigned_name: string | null;
+    assigned_role: string | null;
     can_answer: { name: string | null; role: string }[];
   }[];
   history: {
@@ -639,31 +725,35 @@ export function getDocumentByCode(
         action_state: string;
         remarks: string | null;
         acted_at_utc: string | null;
+        assigned_to_user_id: number | null;
+        assigned_name: string | null;
+        assigned_role: string | null;
         acted_by: string | null;
       },
       [number]
     >(
       `SELECT dr.office_id, o.name AS office, dr.action_state, dr.remarks, dr.acted_at_utc,
+              dr.assigned_to_user_id, au.full_name AS assigned_name, au.role AS assigned_role,
               u.full_name AS acted_by
          FROM document_recipients dr
          JOIN offices o ON o.id = dr.office_id
+         LEFT JOIN users au ON au.id = dr.assigned_to_user_id
          LEFT JOIN users u ON u.id = dr.acted_by_user_id
         WHERE dr.document_id = ? ORDER BY o.name`,
     )
     .all(id);
 
-  // Whose turn it is. The records desk is barred from answering a held copy, so it is left out
-  // here rather than listed and then refused on the click. A name is given only for the
-  // viewer's own office: another office's staff list is not this screen's business, so those
-  // holders are described by role instead.
-  const answerers = db
+  // Only copies written before the named-officer rule carry no assignee, and those keep the
+  // older office-level obligation. A name is offered for the viewer's own office only: another
+  // office's staff list is not this screen's business, so those are described by role instead.
+  const legacy = db
     .query<{ office_id: number; name: string; role: string }, [number]>(
       `SELECT dr.office_id, us.full_name AS name, us.role
          FROM document_recipients dr
          JOIN documents d ON d.id = dr.document_id
          JOIN document_statuses ds ON ds.id = d.status_id
          JOIN users us ON us.office_id = dr.office_id AND us.is_active = 1
-        WHERE dr.document_id = ? AND dr.action_state = 'pending'
+        WHERE dr.document_id = ? AND dr.action_state = 'pending' AND dr.assigned_to_user_id IS NULL
           AND ds.code IN ('pending','endorsed') AND us.role <> 'R1'
         ORDER BY us.id`,
     )
@@ -671,9 +761,16 @@ export function getDocumentByCode(
 
   const recipients = holders.map((h) => ({
     ...h,
-    can_answer: answerers
-      .filter((a) => a.office_id === h.office_id)
-      .map((a) => ({ name: a.office_id === user.office_id ? a.name : null, role: a.role })),
+    // Only while the copy is still owed. Once it is answered the name belongs on the acted line,
+    // not here, or the screen reads as though somebody still has to act.
+    can_answer:
+      h.action_state !== "pending"
+        ? []
+        : h.assigned_to_user_id != null
+          ? [{ name: h.assigned_name, role: h.assigned_role ?? "" }]
+          : legacy
+              .filter((a) => a.office_id === h.office_id)
+              .map((a) => ({ name: a.office_id === user.office_id ? a.name : null, role: a.role })),
   }));
   const history = db
     .query<DocumentDetail["history"][number], [number]>(

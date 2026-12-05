@@ -5,6 +5,7 @@ import {
   reference,
   respondDocument,
   type Office,
+  type Officer,
   editDocument,
   getDocument,
   transition,
@@ -22,6 +23,7 @@ import { field, fieldInline } from "@/components/field";
 import { cn } from "cn";
 import { go } from "@/router";
 import { manilaToday, manilaStamp } from "@/clock";
+import { ROLE_NAMES } from "@/nav";
 import { recordLists } from "@/shared/record";
 import { statusLabel } from "@/shared/wording";
 import { DocumentTracking } from "@/components/document-tracking";
@@ -46,6 +48,7 @@ export function Record({ user, code, autoPreview = false }: { user: SessionUser;
       doc: doc.document,
       actions: acts.actions,
       offices: refs.offices.filter((o) => (o.is_active ?? 1) === 1),
+      officers: refs.officers,
     };
   }, [code], `record:${code}`);
   const [pending, setPending] = useState<string | null>(null);
@@ -117,7 +120,7 @@ export function Record({ user, code, autoPreview = false }: { user: SessionUser;
     );
   }
 
-  const { doc, actions = [], offices = [] } = state.data;
+  const { doc, actions = [], offices = [], officers = [] } = state.data;
   const { recipients, attachments } = recordLists(doc);
   const today = manilaToday();
   const canEdit = doc.status === "logged" && doc.registered_by === user.id && doc.is_withdrawn === 0;
@@ -213,6 +216,7 @@ export function Record({ user, code, autoPreview = false }: { user: SessionUser;
                     key={a.action + a.to}
                     action={a}
                     offices={offices}
+                    officers={officers}
                     busy={pending === a.action}
                     onRun={(input) => run(a, input)}
                   />
@@ -310,11 +314,13 @@ function actionVariant(action: string): "default" | "outline" | "destructive" {
 function ActionButton({
   action,
   offices,
+  officers,
   busy,
   onRun,
 }: {
   action: ActionOption;
   offices: Office[];
+  officers: Officer[];
   busy: boolean;
   onRun: (input: Record<string, unknown>) => Promise<boolean>;
 }) {
@@ -322,12 +328,17 @@ function ActionButton({
   const [remarks, setRemarks] = useState("");
   const [recipients, setRecipients] = useState<number[]>([]);
   const [infoRecipients, setInfoRecipients] = useState<number[]>([]);
+  const [assigned, setAssigned] = useState<Record<number, number>>({});
   const [endorseTo, setEndorseTo] = useState<number | null>(null);
   const needsInput = action.requires.length > 0;
   const variant = actionVariant(action.action);
+  // An action copy is not complete until it names the one officer who answers it, so the
+  // confirm button stays dark until every office marked For action has a name against it.
+  const unassigned = recipients.filter((id) => !assigned[id]);
   const ready =
     (!action.requires.includes("reason") || remarks.trim().length > 0) &&
-    (!action.requires.includes("recipients") || recipients.length + infoRecipients.length > 0) &&
+    (!action.requires.includes("recipients") ||
+      (recipients.length + infoRecipients.length > 0 && unassigned.length === 0)) &&
     (!action.requires.includes("endorse_to") || endorseTo != null);
 
   if (!needsInput) {
@@ -402,12 +413,48 @@ function ActionButton({
                           <option value="information">For information</option>
                         </select>
                       )}
+                      {isAction && (
+                        <div className="w-full space-y-1 border-t pt-2">
+                          {officers.filter((p) => p.office_id === o.id).length > 0 ? (
+                            <select
+                              aria-label={`Officer who answers this copy for ${o.name}`}
+                              className={cn(field, "max-w-64")}
+                              value={assigned[o.id] ?? ""}
+                              onChange={(e) => {
+                                const next = { ...assigned };
+                                if (e.target.value) next[o.id] = Number(e.target.value);
+                                else delete next[o.id];
+                                setAssigned(next);
+                              }}
+                            >
+                              <option value="">Choose the officer who answers it</option>
+                              {officers
+                                .filter((p) => p.office_id === o.id)
+                                .map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.full_name} ({ROLE_NAMES[p.role] ?? p.role})
+                                  </option>
+                                ))}
+                            </select>
+                          ) : (
+                            <p className="text-xs text-destructive">
+                              This office has no Admin-Finance or Municipal Officer, so it cannot be
+                              sent an action copy. Switch it to For information, or add the officer
+                              first.
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
               {recipients.length + infoRecipients.length === 0 ? (
                 <span className="text-xs text-muted-foreground">Pick at least one office.</span>
+              ) : unassigned.length > 0 ? (
+                <span className="text-xs text-pending">
+                  Name the officer who answers {unassigned.length === 1 ? "it" : `each of the ${unassigned.length} offices`}.
+                </span>
               ) : (
                 <span className="text-xs text-muted-foreground">
                   For action means that office answers the document. For information tells them it
@@ -455,6 +502,9 @@ function ActionButton({
               const ok = await onRun({
                 remarks,
                 ...(recipients.length ? { recipient_office_ids: recipients } : {}),
+                ...(recipients.length
+                  ? { recipient_assignments: recipients.map((id) => ({ office_id: id, user_id: assigned[id]! })) }
+                  : {}),
                 ...(infoRecipients.length ? { information_office_ids: infoRecipients } : {}),
                 ...(endorseTo != null ? { endorse_to_office_id: endorseTo } : {}),
               });
@@ -463,6 +513,7 @@ function ActionButton({
               setRemarks("");
               setRecipients([]);
               setInfoRecipients([]);
+              setAssigned({});
               setEndorseTo(null);
             }}
           >

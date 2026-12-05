@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { registerDocument, reference, type DocType, type Office, type SessionUser } from "@/api";
+import { registerDocument, reference, type DocType, type Office, type Officer, type SessionUser } from "@/api";
 import { go } from "@/router";
+import { ROLE_NAMES } from "@/nav";
 import { manilaToday } from "@/clock";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,7 +26,7 @@ export function CreateFile({ user }: { user: SessionUser }) {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [refs, setRefs] = useState<{ offices: Office[]; types: DocType[] } | null>(null);
+  const [refs, setRefs] = useState<{ offices: Office[]; types: DocType[]; officers: Officer[] } | null>(null);
 
   const [form, setForm] = useState({
     type_code: "LTR",
@@ -38,6 +39,8 @@ export function CreateFile({ user }: { user: SessionUser }) {
     sender_office_id: user.office_id ? String(user.office_id) : "",
     recipient_office_ids: [] as string[],
     information_office_ids: [] as string[],
+    // Office id to the one officer named on that office's action copy.
+    assigned: {} as Record<string, string>,
     date_of_letter: "",
     received_date: manilaToday(),
     due_date: "",
@@ -95,6 +98,15 @@ export function CreateFile({ user }: { user: SessionUser }) {
     () => refs?.offices.filter((o) => (o.is_active ?? 1) === 1) ?? [],
     [refs],
   );
+  // Only an Admin-Finance or a Municipal Officer can be named, so an office with neither cannot
+  // be sent an action copy at all. The form says so rather than letting the save fail.
+  const officersByOffice = useMemo(() => {
+    const map = new Map<number, Officer[]>();
+    for (const o of refs?.officers ?? []) {
+      map.set(o.office_id, [...(map.get(o.office_id) ?? []), o]);
+    }
+    return map;
+  }, [refs]);
   const activeType = selectedTypes.find((t) => t.type_code === form.type_code);
   const codePattern = `MAFAR-${activeType?.prefix ?? form.type_code}-${(form.received_date || manilaToday()).slice(0, 4)}-#####`;
 
@@ -132,6 +144,9 @@ export function CreateFile({ user }: { user: SessionUser }) {
           sender_office_id: Number(form.sender_office_id),
           recipient_office_ids: form.recipient_office_ids.map(Number),
           information_office_ids: form.information_office_ids.map(Number),
+          recipient_assignments: form.recipient_office_ids
+            .filter((id) => form.assigned[id])
+            .map((id) => ({ office_id: Number(id), user_id: Number(form.assigned[id]) })),
           date_of_letter: form.date_of_letter || null,
           due_date: form.due_date || null,
           tags: parseTags(form.tags),
@@ -466,11 +481,44 @@ export function CreateFile({ user }: { user: SessionUser }) {
                           <option value="information">For information</option>
                         </select>
                       )}
+                      {isAction && (
+                        <div className="w-full space-y-1 border-t pt-2">
+                          {(officersByOffice.get(o.id)?.length ?? 0) > 0 ? (
+                            <label className="block space-y-1 text-sm">
+                              <span className="text-xs font-medium text-muted-foreground">
+                                Answers it
+                              </span>
+                              <select
+                                name={`assigned_${o.id}`}
+                                className={`${field} max-w-64`}
+                                value={form.assigned[String(o.id)] ?? ""}
+                                onChange={(e) =>
+                                  set("assigned", { ...form.assigned, [String(o.id)]: e.target.value })
+                                }
+                                aria-invalid={Boolean(fieldErrors[`assigned_${o.id}`])}
+                              >
+                                <option value="">Choose an officer</option>
+                                {(officersByOffice.get(o.id) ?? []).map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.full_name} ({ROLE_NAMES[p.role] ?? p.role})
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          ) : (
+                            <p className="text-xs text-destructive">
+                              This office has no Admin-Finance or Municipal Officer, so it cannot be
+                              sent an action copy. Switch it to For information, or add the officer
+                              first.
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
-              <p className="pt-2 text-xs text-muted-foreground">For action requests a response. For information sends a copy without requesting action.</p>
+              <p className="pt-2 text-xs text-muted-foreground">For action requests a response from the one officer named. For information sends a copy without requesting action.</p>
               <p className="text-xs text-muted-foreground">Leave all offices unchecked to save as Logged and route later.</p>
               {fieldErrors.recipient_office_ids && (
                 <span className="block text-sm text-destructive" role="alert">

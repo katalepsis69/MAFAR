@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MAFAR DMS, target workflow by role</title>
+  <style>
+    :root { color-scheme: light; }
+    body { margin: 0; padding: 40px 24px 56px; background: #fff; color: #0f172a;
+           font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .wrap { max-width: 940px; margin: 0 auto; }
+    h1 { font-size: 22px; font-weight: 600; margin: 0 0 6px; letter-spacing: -0.01em; }
+    .lede { font-size: 14px; line-height: 1.6; color: #475569; margin: 0 0 24px; max-width: 68ch; }
+    .status { font-size: 13px; line-height: 1.6; color: #92400e; background: #fffbeb;
+              border: 1px solid #b45309; border-radius: 6px; padding: 10px 14px; margin: 0 0 26px; }
+    svg { display: block; width: 100%; height: auto; }
+    .notes { margin-top: 26px; border-top: 1px solid #e2e8f0; padding-top: 18px; }
+    .notes h2 { font-size: 14px; font-weight: 600; margin: 0 0 10px; }
+    .notes ul { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.7; color: #334155; }
+    @media print { body { padding: 0; } }
+  </style>
+</head>
+  <body>
+    <div class="wrap">
+      <h1>Target workflow by role</h1>
+      <p class="lede">
+        Every step is owned by one role. The Record Officer hands the paper to a single named
+        officer, that officer answers, the Provincial Head may endorse it, the Director decides,
+        and it goes back to the Record Officer to finish.
+      </p>
+      <p class="status">
+        Not yet in the code. The named officer, the limit that routing may only reach an R3 or an
+        R4, and the rule that whoever answered cannot endorse or decide, are decisions from this
+        session. Today any non-records officer in the receiving office can answer.
+      </p>
+
+<svg viewBox="0 0 940 1000" role="img" aria-label="Workflow by role with return loops and two branches">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#64748b" />
+    </marker>
+    <marker id="arR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b45309" />
+    </marker>
+  </defs>
+
+  <!-- role strip -->
+  <g font-size="13" fill="#334155" text-anchor="end">
+    <line x1="150" y1="70" x2="150" y2="940" stroke="#e2e8f0" />
+    <text x="140" y="142" font-weight="600">R1</text>
+    <text x="140" y="160" font-size="11.5" fill="#94a3b8">records desk</text>
+    <text x="140" y="252" font-weight="600">R1</text>
+    <text x="140" y="270" font-size="11.5" fill="#94a3b8">records desk</text>
+    <text x="140" y="372" font-weight="600">R3 or R4</text>
+    <text x="140" y="390" font-size="11.5" fill="#94a3b8">the named officer</text>
+    <text x="140" y="492" font-weight="600">R5</text>
+    <text x="140" y="510" font-size="11.5" fill="#94a3b8">provincial head</text>
+    <text x="140" y="612" font-weight="600">R6</text>
+    <text x="140" y="630" font-size="11.5" fill="#94a3b8">director</text>
+    <text x="140" y="742" font-weight="600">R1</text>
+    <text x="140" y="760" font-size="11.5" fill="#94a3b8">records desk</text>
+  </g>
+
+  <!-- connectors first, so arrows sit behind the boxes -->
+  <g fill="none" stroke="#64748b" stroke-width="1.6">
+    <path d="M380,176 V210" marker-end="url(#ar)" />
+    <path d="M380,286 V330" marker-end="url(#ar)" />
+    <path d="M380,406 V450" marker-end="url(#ar)" />
+    <path d="M380,526 V570" marker-end="url(#ar)" />
+    <path d="M380,646 V700" marker-end="url(#ar)" />
+    <path d="M570,248 H620" marker-end="url(#ar)" />
+    <path d="M570,608 H620" marker-end="url(#ar)" />
+  </g>
+
+  <!-- endorsement is optional: skip from the answer straight to the decision -->
+  <path d="M570,368 H596 V592 H574" fill="none" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#ar)" />
+
+  <!-- return loops, left margin -->
+  <g fill="none" stroke="#b45309" stroke-width="1.6">
+    <path d="M190,352 H178 V232 H188" marker-end="url(#arR)" />
+    <path d="M190,592 H160 V264 H188" marker-end="url(#arR)" />
+  </g>
+
+  <g font-size="12.5">
+    <text x="112" y="302" fill="#b45309">returned</text>
+    <text x="60" y="470" fill="#b45309">returned</text>
+    <text x="604" y="486" fill="#64748b">endorsement</text>
+    <text x="604" y="502" fill="#64748b">optional</text>
+    <text x="392" y="676" fill="#166534">approved</text>
+  </g>
+
+  <!-- boxes -->
+  <g>
+    <rect x="190" y="100" width="380" height="76" rx="8" fill="#fff" stroke="#cbd5e1" />
+    <text x="214" y="132" font-size="16" font-weight="600" fill="#0f172a">Create the file</text>
+    <text x="214" y="154" font-size="12.5" fill="#64748b">Logged, and it goes no further until routed</text>
+
+    <rect x="190" y="210" width="380" height="76" rx="8" fill="#fff" stroke="#cbd5e1" />
+    <text x="214" y="242" font-size="16" font-weight="600" fill="#0f172a">Route, or re-route after a return</text>
+    <text x="214" y="264" font-size="12.5" fill="#64748b">pick the offices, and name ONE officer, R3 or R4 only</text>
+
+    <rect x="190" y="330" width="380" height="76" rx="8" fill="#fffbeb" stroke="#b45309" />
+    <text x="214" y="362" font-size="16" font-weight="600" fill="#92400e">Answer the copy</text>
+    <text x="214" y="384" font-size="12.5" fill="#a16207">acted, noted, or returned. Only the named officer</text>
+
+    <rect x="190" y="450" width="380" height="76" rx="8" fill="#fff" stroke="#cbd5e1" />
+    <text x="214" y="482" font-size="16" font-weight="600" fill="#0f172a">Endorse upward</text>
+    <text x="214" y="504" font-size="12.5" fill="#64748b">passes it to whoever signs. One hop or many</text>
+
+    <rect x="190" y="570" width="380" height="76" rx="8" fill="#fff" stroke="#cbd5e1" />
+    <text x="214" y="602" font-size="16" font-weight="600" fill="#0f172a">Decide</text>
+    <text x="214" y="624" font-size="12.5" fill="#64748b">approve, disapprove, or return it for revision</text>
+
+    <rect x="190" y="700" width="380" height="76" rx="8" fill="#fff" stroke="#cbd5e1" />
+    <text x="214" y="732" font-size="16" font-weight="600" fill="#0f172a">Release, then close</text>
+    <text x="214" y="754" font-size="12.5" fill="#64748b">or archive instead. Closed and Archived end it</text>
+
+    <rect x="620" y="210" width="280" height="76" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="5 4" />
+    <text x="644" y="242" font-size="16" font-weight="600" fill="#475569">Information copy</text>
+    <text x="644" y="264" font-size="12.5" fill="#94a3b8">told it exists, nothing owed</text>
+
+    <rect x="620" y="570" width="280" height="76" rx="8" fill="#fef2f2" stroke="#dc2626" />
+    <text x="644" y="602" font-size="16" font-weight="600" fill="#991b1b">Disapproved</text>
+    <text x="644" y="624" font-size="12.5" fill="#b91c1c">written reason, no further routing</text>
+  </g>
+
+  <text x="190" y="830" font-size="12.5" fill="#475569">R2 IT is never in this chain. R2 runs accounts, offices, backups, and may withdraw a record.</text>
+  <text x="190" y="852" font-size="12.5" fill="#475569">The records desk never answers a copy and never decides one.</text>
+  <text x="190" y="874" font-size="12.5" fill="#475569">Whoever answered a copy cannot endorse or decide it.</text>
+</svg>
+
+      <div class="notes">
+        <h2>Reading the two branches</h2>
+        <ul>
+          <li>A copy marked for action is the only thing that creates an obligation, and it carries one name. A copy marked for information ends where it branches off.</li>
+          <li>Either the named officer or the Director can send it back. Both loops return to the records desk, which fixes it and re-routes with a name on it again.</li>
+          <li>Endorsement is a choice, not a gate. The Director can decide a document the moment the answers are in.</li>
+        </ul>
+      </div>
+    </div>
+  </body>
+</html>

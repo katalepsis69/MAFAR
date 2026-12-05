@@ -423,6 +423,15 @@ export function referenceData(db: Database) {
         "SELECT code, name, rollup_bucket FROM document_statuses ORDER BY sort_order",
       )
       .all(),
+    // The officers a routing form may name. Only R3 and R4 are answerable roles, so only they
+    // are offered; handing the form a full staff list would let it propose a choice the server
+    // refuses anyway.
+    officers: db
+      .query<Record<string, string | number | null>, []>(
+        `SELECT id, full_name, office_id, role FROM users
+          WHERE is_active = 1 AND role IN ('R3','R4') ORDER BY office_id, full_name`,
+      )
+      .all(),
   };
 }
 

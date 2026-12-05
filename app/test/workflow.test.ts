@@ -71,7 +71,23 @@ beforeAll(async () => {
   add("dir", "R6", 3);
   add("mo", "R4", 2);
   add("it", "R2", 3);
+  // An action copy has to name the officer who answers it, and only an Admin-Finance or a
+  // Municipal Officer is nameable, so every office these tests route to needs one.
+  add("fin", "R3", 1);
+  add("fin3", "R3", 3);
 });
+
+/** The one nameable officer in each of these offices, as the route step requires. */
+function named(officeIds: number[]): { office_id: number; user_id: number }[] {
+  return officeIds.map((office_id) => ({
+    office_id,
+    user_id: db
+      .query<{ id: number }, [number]>(
+        `SELECT id FROM users WHERE office_id = ? AND role IN ('R3','R4') AND is_active = 1 ORDER BY id`,
+      )
+      .get(office_id)!.id,
+  }));
+}
 
 afterAll(() => {
   db.close();
@@ -92,6 +108,7 @@ async function newDocument(title: string, due = "2026-10-20"): Promise<string> {
       title,
       sender_office_id: 1,
       recipient_office_ids: [2],
+      recipient_assignments: named([2]),
       received_date: "2026-10-05",
       due_date: due,
     }),
@@ -268,6 +285,7 @@ describe("actions offered to the UI (FR-WF-03, §7.7)", () => {
         title: "Ministry-only action scope test",
         sender_office_id: 3,
         recipient_office_ids: [3],
+        recipient_assignments: named([3]),
         received_date: "2026-10-08",
       }),
     );
@@ -357,6 +375,295 @@ describe("assigned office responses and extended workflow paths (FR-WF-05, §7.4
     });
     expect(ret.status).toBe(200);
     expect(ret.json).toMatchObject({ from: "endorsed", to: "returned" });
+  });
+});
+
+describe("action copies and information copies (FR-WF-01, FR-WF-05)", () => {
+  async function newSplitDocument(title: string): Promise<string> {
+    const cookie = await signIn("ro");
+    const fd = new FormData();
+    fd.set(
+      "payload",
+      JSON.stringify({
+        type_code: "LTR",
+        classification: "Public",
+        direction: "incoming",
+        title,
+        sender_office_id: 1,
+        recipient_office_ids: [2],
+        information_office_ids: [3],
+        recipient_assignments: named([2]),
+        received_date: "2026-10-05",
+      }),
+    );
+    const res = await app.request(`${ORIGIN}/api/documents`, {
+      method: "POST",
+      headers: { cookie, origin: ORIGIN },
+      body: fd,
+    });
+    expect(res.status).toBe(201);
+    return ((await res.json()) as { doc_code: string }).doc_code;
+  }
+
+  const stateOf = (code: string, officeId: number) =>
+    db
+      .query<{ action_state: string }, [string, number]>(
+        `SELECT dr.action_state FROM document_recipients dr JOIN documents d ON d.id = dr.document_id
+          WHERE d.doc_code = ? AND dr.office_id = ?`,
+      )
+      .get(code, officeId)?.action_state;
+
+  test("an information copy tells the office and owes nothing, while the action copy still does", async () => {
+    const code = await newSplitDocument("Circular with one action office");
+
+    expect(stateOf(code, 2)).toBe("pending");
+    expect(stateOf(code, 3)).toBe("information");
+
+    const told = db
+      .query<{ m: string }, [string]>(
+        `SELECT n.message m FROM notifications n JOIN documents d ON d.id = n.document_id
+          WHERE d.doc_code = ? AND n.type = 'routed'`,
+      )
+      .all(code)
+      .map((r) => r.m);
+    expect(told.some((m) => m.includes("for information"))).toBe(true);
+
+    // The ministry office can open the record but has no answer to give for a circular.
+    const dir = await signIn("dir");
+    expect((await call(dir, "GET", `/api/documents/${code}`)).status).toBe(200);
+    const respond = await call(dir, "POST", `/api/documents/${code}/respond`, { response: "acted" });
+    expect(respond.status).toBe(403);
+    // The queue is the screen that says "this desk still has work", so an information copy must
+    // never raise it. Nothing filters it out by hand: it simply is not 'pending'.
+    const queue = await call(dir, "GET", "/api/documents?queue=1&limit=300");
+    expect(queue.json.documents.some((d: { doc_code: string }) => d.doc_code === code)).toBe(false);
+
+    // The office that was asked to act still is.
+    const mo = await signIn("mo");
+    expect((await call(mo, "POST", `/api/documents/${code}/respond`, { response: "acted" })).status).toBe(200);
+  });
+
+  test("re-routing a returned document leaves an information copy a circular", async () => {
+    const code = await newSplitDocument("Returned then re-routed");
+    const mo = await signIn("mo");
+    const ro = await signIn("ro");
+    expect(
+      (await call(mo, "POST", `/api/documents/${code}/respond`, { response: "returned", remarks: "Wrong addressee" }))
+        .status,
+    ).toBe(200);
+    expect((await call(ro, "POST", `/api/documents/${code}/transition`, { action: "resubmit" })).status).toBe(200);
+    expect(stateOf(code, 2)).toBe("pending");
+    expect(stateOf(code, 3)).toBe("information");
+  });
+
+  test("only the officer named on an action copy can answer it", async () => {
+    const cookie = await signIn("ro");
+    const fd = new FormData();
+    fd.set(
+      "payload",
+      JSON.stringify({
+        type_code: "MEM",
+        classification: "Public",
+        direction: "incoming",
+        title: "Routed to the registrant's own office",
+        sender_office_id: 1,
+        recipient_office_ids: [1],
+        recipient_assignments: named([1]),
+        received_date: "2026-10-05",
+      }),
+    );
+    const res = await app.request(`${ORIGIN}/api/documents`, {
+      method: "POST",
+      headers: { cookie, origin: ORIGIN },
+      body: fd,
+    });
+    expect(res.status).toBe(201);
+    const { doc_code: code } = (await res.json()) as { doc_code: string };
+
+    // Office 1 holds a Record Officer, a Provincial Head and an Admin-Finance Officer. The copy
+    // was named to the last one, so the other two are refused even though they sit in the office
+    // that holds it. This is the crowd the old office-level rule allowed.
+    const ro = await call(cookie, "POST", `/api/documents/${code}/respond`, { response: "acted" });
+    expect(ro.status).toBe(403);
+    expect(ro.json.error).toMatch(/answered by fin/);
+
+    const prov = await signIn("prov");
+    const wrongDesk = await call(prov, "POST", `/api/documents/${code}/respond`, { response: "acted" });
+    expect(wrongDesk.status).toBe(403);
+
+    // Refused means unwritten: the named officer still owes the answer.
+    expect(stateOf(code, 1)).toBe("pending");
+    expect(
+      db.query(
+        "SELECT 1 FROM audit_trail WHERE doc_code = ? AND action_type = 'RECIPIENT_RESPONSE'",
+      ).all(code),
+    ).toHaveLength(0);
+
+    const fin = await signIn("fin");
+    expect((await call(fin, "POST", `/api/documents/${code}/respond`, { response: "acted" })).status).toBe(200);
+    expect(stateOf(code, 1)).toBe("acted");
+  });
+
+  test("an office with no nameable officer cannot be sent an action copy", async () => {
+    const it = await signIn("it");
+    const office = await call(it, "POST", "/api/reference/offices", {
+      name: "Planning Unit",
+      code: "PLN",
+      level: "ministry",
+    });
+    expect(office.status).toBe(201);
+    const unitId = office.json.id as number;
+
+    // Every office asked to act needs one name on it, and this office has no Admin-Finance or
+    // Municipal Officer to give, so the only honest answer is a refusal that says why.
+    const ro = await signIn("ro");
+    const fd = new FormData();
+    fd.set(
+      "payload",
+      JSON.stringify({
+        type_code: "MEM",
+        classification: "Public",
+        direction: "incoming",
+        title: "Sent to an office with nobody to answer it",
+        sender_office_id: 1,
+        recipient_office_ids: [unitId],
+        recipient_assignments: [],
+        received_date: "2026-10-05",
+      }),
+    );
+    const refused = await app.request(`${ORIGIN}/api/documents`, {
+      method: "POST",
+      headers: { cookie: ro, origin: ORIGIN },
+      body: fd,
+    });
+    expect(refused.status).toBe(422);
+    const fields = ((await refused.json()) as { fields: { path: string }[] }).fields;
+    expect(fields.map((f) => f.path)).toContain("recipient_assignments");
+    expect(
+      db
+        .query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM documents WHERE title = ?")
+        .get("Sent to an office with nobody to answer it")!.n,
+    ).toBe(0);
+
+    // Borrowing an officer from another office is the other way this could be fudged, and it is
+    // refused for the same reason: they do not hold the copy.
+    const fd2 = new FormData();
+    fd2.set(
+      "payload",
+      JSON.stringify({
+        type_code: "MEM",
+        classification: "Public",
+        direction: "incoming",
+        title: "Borrowed officer",
+        sender_office_id: 1,
+        recipient_office_ids: [unitId],
+        recipient_assignments: [{ office_id: unitId, user_id: 6 }],
+        received_date: "2026-10-05",
+      }),
+    );
+    const borrowed = await app.request(`${ORIGIN}/api/documents`, {
+      method: "POST",
+      headers: { cookie: ro, origin: ORIGIN },
+      body: fd2,
+    });
+    expect(borrowed.status).toBe(422);
+    expect(((await borrowed.json()) as { fields: { message: string }[] }).fields[0].message).toMatch(
+      /different office/,
+    );
+  });
+
+  test("the routing slip carries the copies and the chain, escapes the subject, and writes nothing", async () => {
+    const code = await newSplitDocument("<b>Subject</b> that must not render");
+    const dir = await signIn("dir");
+    const r = await call(dir, "GET", `/api/documents/${code}/slip`);
+    expect(r.status).toBe(200);
+    expect(r.text).toContain(code);
+    expect(r.text).toContain("For information");
+    expect(r.text).toContain("Ministry, Finance Division");
+    expect(r.text).toContain("Routed");
+    expect(r.text).toContain("&lt;b&gt;Subject&lt;/b&gt;");
+    expect(r.text).not.toContain("<b>Subject</b>");
+    expect(r.text.trim().endsWith("</html>")).toBe(true);
+    expect((r.text.match(/<body/g) ?? []).length).toBe(1);
+
+    // A slip is a way of opening a record, not an action on it (FR-QR-06).
+    const counts = () =>
+      db
+        .query<{ logs: number; audit: number; notes: number }, [string]>(
+          `SELECT (SELECT COUNT(*) FROM routing_logs r WHERE r.document_id = d.id) AS logs,
+                  (SELECT COUNT(*) FROM audit_trail a WHERE a.doc_code = d.doc_code) AS audit,
+                  (SELECT COUNT(*) FROM notifications n WHERE n.document_id = d.id) AS notes
+             FROM documents d WHERE d.doc_code = ?`,
+        )
+        .get(code)!;
+    const before = counts();
+    await call(dir, "GET", `/api/documents/${code}/slip`);
+    expect(counts()).toEqual(before);
+
+    // Withdrawn records stay hidden behind the same door as the record itself (FR-DOC-07).
+    expect((await call(dir, "POST", `/api/documents/${code}/withdraw`, { reason: "Duplicate" })).status).toBe(200);
+    const mo = await signIn("mo");
+    expect((await call(mo, "GET", `/api/documents/${code}/slip`)).status).toBe(404);
+  });
+
+  test("the route step records every desk it reached, including the ones merely told", async () => {
+    const cookie = await signIn("ro");
+    const fd = new FormData();
+    fd.set(
+      "payload",
+      JSON.stringify({
+        type_code: "TRM",
+        classification: "Public",
+        direction: "incoming",
+        title: "Logged first, distributed afterwards",
+        sender_office_id: 1,
+        recipient_office_ids: [],
+        received_date: "2026-10-05",
+      }),
+    );
+    const res = await app.request(`${ORIGIN}/api/documents`, {
+      method: "POST",
+      headers: { cookie, origin: ORIGIN },
+      body: fd,
+    });
+    expect(res.status).toBe(201);
+    const { doc_code: code } = (await res.json()) as { doc_code: string };
+
+    const r = await call(cookie, "POST", `/api/documents/${code}/transition`, {
+      action: "route",
+      recipient_office_ids: [2],
+      recipient_assignments: named([2]),
+      information_office_ids: [3],
+    });
+    expect(r.status).toBe(200);
+
+    const log = db
+      .query<{ remarks: string | null }, [string]>(
+        `SELECT r.remarks FROM routing_logs r JOIN documents d ON d.id = r.document_id
+          WHERE d.doc_code = ? AND r.to_status = 'pending' ORDER BY r.id DESC LIMIT 1`,
+      )
+      .get(code)!;
+    expect(log.remarks).toContain("MAFAR Shariff Sayk");
+    expect(log.remarks).toContain("Ministry, Finance Division for information");
+  });
+
+  test("the record names the one officer whose turn it is", async () => {
+    const code = await newDocument("Whose turn is it");
+    const mo = await signIn("mo");
+    const held = (await call(mo, "GET", `/api/documents/${code}`)).json.document.recipients.find(
+      (r: { office: string }) => r.office === "MAFAR Shariff Sayk",
+    );
+    // One name, not the office roster. The copy was named to the Municipal Officer, so that is
+    // the only entry, and it is the only account the server will accept an answer from.
+    expect(held.can_answer).toEqual([{ name: "mo", role: "R4" }]);
+    expect((await call(mo, "POST", `/api/documents/${code}/respond`, { response: "acted" })).status).toBe(200);
+
+    const after = (await call(mo, "GET", `/api/documents/${code}`)).json.document.recipients.find(
+      (r: { office: string }) => r.office === "MAFAR Shariff Sayk",
+    );
+    expect(after.can_answer).toEqual([]);
+    expect(after.acted_by).toBe("mo");
+    expect(after.acted_at_utc).not.toBeNull();
   });
 });
 
@@ -479,6 +786,7 @@ describe("reports honour office scope (FR-AUTH-04, FR-RPT-04)", () => {
         title: "Ministry order for provincial use only",
         sender_office_id: 3,
         recipient_office_ids: [1],
+        recipient_assignments: named([1]),
         received_date: "2026-10-07",
       }),
     );
@@ -541,6 +849,7 @@ describe("reports honour office scope (FR-AUTH-04, FR-RPT-04)", () => {
         title: "Workload outside the municipal scope",
         sender_office_id: 3,
         recipient_office_ids: [1],
+        recipient_assignments: named([1]),
         received_date: "2026-10-08",
       }),
     );
@@ -1000,6 +1309,7 @@ describe("QR and withdrawal (FR-QR-01, FR-QR-06, FR-DOC-07)", () => {
       `/api/documents/${code}/actions`,
       `/api/documents/${code}/qr.png`,
       `/api/documents/${code}/label`,
+      `/api/documents/${code}/slip`,
     ]) {
       const r = await call(mo, "GET", url);
       expect(r.status).toBe(200);

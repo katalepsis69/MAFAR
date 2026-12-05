@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { SessionUser } from "./sessions";
 import { appendAudit } from "./audit";
 import { notifyOffice, notifyOriginator } from "./notify";
-import { buildScope, retagDocument } from "./documents";
+import { buildScope, resolveAssignments, retagDocument, RejectRequest } from "./documents";
 import { ruleFor, type Action, type Status } from "./policy";
 
 export class TransitionReject extends Error {
@@ -18,6 +18,8 @@ export interface TransitionInput {
   action: Action;
   remarks?: string;
   recipient_office_ids?: number[];
+  /** One officer named on each action copy, so a single person answers it (§4.4.1). */
+  recipient_assignments?: { office_id: number; user_id: number }[];
   /** Offices that receive the paper to know about it and owe no answer (§4.4.1). */
   information_office_ids?: number[];
   endorse_to_office_id?: number;
@@ -73,6 +75,26 @@ function openOffices(db: Database, ids: number[], what: string): Map<number, str
 }
 
 /**
+ * The same officer check the registration path runs, translated into the status the transition
+ * route already speaks. Two doors into one state must refuse with the same words, and a
+ * RejectRequest escaping here would surface as a 500 instead of the 422 the form can show.
+ */
+function namedOfficers(
+  db: Database,
+  officeIds: number[],
+  assignments: { office_id: number; user_id: number }[] | undefined,
+): Map<number, number> {
+  try {
+    return resolveAssignments(db, officeIds, assignments ?? []);
+  } catch (e) {
+    if (e instanceof RejectRequest) {
+      throw new TransitionReject(422, e.fields[0]?.message ?? "The officer named on this copy is not valid.");
+    }
+    throw e;
+  }
+}
+
+/**
  * Apply one workflow transition (FR-WF-01 to 07, UC-02, §4.4.1). Everything happens in one
  * IMMEDIATE transaction: the status write, the routing log, the recipient obligation, the
  * notifications and the audit row. A rejected transition writes nothing at all, so there is
@@ -103,6 +125,7 @@ export function applyTransition(
 
   let recipients: number[] = [];
   let information: number[] = [];
+  let assigned = new Map<number, number>();
   let routedNames = new Map<number, string>();
   let informedNames = new Map<number, string>();
   if (rule.requires.includes("recipients")) {
@@ -121,6 +144,21 @@ export function applyTransition(
     information = infoSupplied;
     routedNames = openOffices(db, recipients, "recipient office");
     informedNames = openOffices(db, information, "information copy");
+    assigned = namedOfficers(db, recipients, input.recipient_assignments);
+  }
+
+  // A re-route after a return may put a different name on the same copies. That is the only way
+  // forward when the officer who was named is away, and it keeps the change on the desk's side
+  // of the counter rather than letting anyone in the office answer for the missing one.
+  if (rule.action === "resubmit" && (input.recipient_assignments?.length ?? 0) > 0) {
+    const held = db
+      .query<{ office_id: number }, [number]>(
+        `SELECT office_id FROM document_recipients
+          WHERE document_id = ? AND action_state <> 'information'`,
+      )
+      .all(doc.id)
+      .map((r) => r.office_id);
+    assigned = namedOfficers(db, held, input.recipient_assignments);
   }
 
   let endorseTo: number | null = null;
@@ -134,6 +172,24 @@ export function applyTransition(
       throw new TransitionReject(422, "An office cannot endorse a document to itself.");
     }
     endorsedName = openOffices(db, [endorseTo], "endorsement target").get(endorseTo) ?? "";
+  }
+
+  // One signature cannot appear twice on one document. The officer named to answer a copy has
+  // already put their name on it, so they are not also the person who decides it. Endorse is
+  // left alone because the chain has to stay able to hop more than once.
+  if (rule.action === "approve" || rule.action === "disapprove") {
+    const alreadyAnswered = db
+      .query<{ n: number }, [number, number, number]>(
+        `SELECT COUNT(*) AS n FROM document_recipients
+          WHERE document_id = ? AND assigned_to_user_id = ? AND acted_by_user_id = ?`,
+      )
+      .get(doc.id, user.id, user.id)!.n;
+    if (alreadyAnswered > 0) {
+      throw new TransitionReject(
+        403,
+        "You answered this document as the officer it was named to, so you cannot decide it as well.",
+      );
+    }
   }
 
   const now = new Date().toISOString();
@@ -169,10 +225,11 @@ export function applyTransition(
     if (rule.action === "route") {
       for (const officeId of recipients) {
         db.query(
-          `INSERT INTO document_recipients (document_id, office_id, action_state) VALUES (?, ?, 'pending')
+          `INSERT INTO document_recipients (document_id, office_id, action_state, assigned_to_user_id)
+           VALUES (?, ?, 'pending', ?)
            ON CONFLICT (document_id, office_id) DO UPDATE SET action_state = 'pending', acted_at_utc = NULL,
-             acted_by_user_id = NULL, remarks = NULL`,
-        ).run(doc.id, officeId);
+             acted_by_user_id = NULL, remarks = NULL, assigned_to_user_id = excluded.assigned_to_user_id`,
+        ).run(doc.id, officeId, assigned.get(officeId)!);
         notifyOffice(db, officeId, doc.id, `Document ${doc.doc_code} routed to ${routedNames.get(officeId)}`);
       }
       for (const officeId of information) {
@@ -207,6 +264,11 @@ export function applyTransition(
       db.query(
         "UPDATE document_recipients SET action_state = 'pending', acted_at_utc = NULL, acted_by_user_id = NULL, remarks = NULL WHERE document_id = ? AND action_state <> 'information'",
       ).run(doc.id);
+      for (const [officeId, userId] of assigned) {
+        db.query(
+          "UPDATE document_recipients SET assigned_to_user_id = ? WHERE document_id = ? AND office_id = ?",
+        ).run(userId, doc.id, officeId);
+      }
       for (const h of holders) {
         notifyOffice(db, h.office_id, doc.id, `Document ${doc.doc_code} has been re-routed to you`);
       }
@@ -310,17 +372,34 @@ export function respondAsRecipient(
   if (doc.status !== "pending" && doc.status !== "endorsed") {
     throw new TransitionReject(409, `${code} is ${doc.status} and no longer awaits office action.`);
   }
-  if (user.role === "R1") {
-    // The records desk is custodial: it logs, routes, releases and files. It does not answer
-    // for a holding office, so a second Record Officer cannot be borrowed to sign a paper the
-    // desk sent to its own office (§7.4, FR-WF-05).
+  if (user.office_id == null) {
+    throw new TransitionReject(403, "Your account is not assigned to an office.");
+  }
+
+  // An action copy belongs to the one officer named on it. The records desk is never nameable,
+  // so it is refused here too rather than being allowed to reach the button and fail there.
+  const holder = db
+    .query<{ action_state: string; assigned_to_user_id: number | null }, [number, number]>(
+      "SELECT action_state, assigned_to_user_id FROM document_recipients WHERE document_id = ? AND office_id = ?",
+    )
+    .get(doc.id, user.office_id);
+  if (!holder || holder.action_state !== "pending") {
+    throw new TransitionReject(403, "Your office does not owe action on this document.");
+  }
+  if (holder.assigned_to_user_id != null && holder.assigned_to_user_id !== user.id) {
+    const named = db
+      .query<{ full_name: string } | null, [number]>("SELECT full_name FROM users WHERE id = ?")
+      .get(holder.assigned_to_user_id);
+    throw new TransitionReject(
+      403,
+      `This copy is answered by ${named?.full_name ?? "one named officer"}, not by your account.`,
+    );
+  }
+  if (holder.assigned_to_user_id == null && user.role === "R1") {
     throw new TransitionReject(
       403,
       "The records desk logs and routes documents. The office holding the copy has to answer it.",
     );
-  }
-  if (user.office_id == null) {
-    throw new TransitionReject(403, "Your account is not assigned to an office.");
   }
 
   const reason = input.remarks?.trim() ?? "";

@@ -150,6 +150,9 @@ export interface DocumentDetail {
     remarks: string | null;
     acted_at_utc: string | null;
     acted_by: string | null;
+    assigned_to_user_id: number | null;
+    assigned_name: string | null;
+    assigned_role: string | null;
     can_answer: { name: string | null; role: string }[];
   }[];
   history: {
@@ -309,10 +312,18 @@ export const report = (kind: ReportKind, params: Record<string, string> = {}) =>
     `/api/reports/${kind}?${new URLSearchParams(params)}`,
   );
 
+export interface Officer {
+  id: number;
+  full_name: string;
+  office_id: number;
+  role: string;
+}
+
 export const reference = () =>
   call<{
     offices: Office[];
     types: DocType[];
+    officers: Officer[];
     sequences: { type_code: string; yr: number; last_number: number }[];
     statuses: { code: string; name: string; rollup_bucket: string }[];
   }>("/api/reference");

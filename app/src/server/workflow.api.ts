@@ -26,6 +26,14 @@ export function registerWorkflowRoutes(app: Hono<AppEnv>) {
           recipient_office_ids: Array.isArray(body.recipient_office_ids)
             ? body.recipient_office_ids.map(Number)
             : undefined,
+          recipient_assignments: Array.isArray(body.recipient_assignments)
+            ? body.recipient_assignments
+                .map((a: { office_id?: unknown; user_id?: unknown }) => ({
+                  office_id: Number(a?.office_id),
+                  user_id: Number(a?.user_id),
+                }))
+                .filter((a: { office_id: number; user_id: number }) => Number.isInteger(a.office_id) && Number.isInteger(a.user_id))
+            : undefined,
           information_office_ids: Array.isArray(body.information_office_ids)
             ? body.information_office_ids.map(Number)
             : undefined,

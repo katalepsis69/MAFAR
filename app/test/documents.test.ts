@@ -53,8 +53,20 @@ function cookieFor(userId: number): string {
 
 const ORIGIN = "http://localhost";
 
+/** The one nameable officer in each of these offices, as an action copy requires. */
+function named(officeIds: number[]): { office_id: number; user_id: number }[] {
+  return [...new Set(officeIds)].map((office_id) => ({
+    office_id,
+    user_id: db
+      .query<{ id: number }, [number]>(
+        `SELECT id FROM users WHERE office_id = ? AND role IN ('R3','R4') AND is_active = 1 ORDER BY id`,
+      )
+      .get(office_id)!.id,
+  }));
+}
+
 function registration(overrides: Record<string, unknown> = {}) {
-  return {
+  const merged: Record<string, unknown> = {
     type_code: "LTR",
     classification: "Public",
     priority: "Usual",
@@ -69,6 +81,11 @@ function registration(overrides: Record<string, unknown> = {}) {
     tags: ["travel", "budget"],
     ...overrides,
   };
+  // Every action copy names one officer, so the fixture derives it from the offices the test
+  // asked for unless the test states its own.
+  merged.recipient_assignments =
+    merged.recipient_assignments ?? named((merged.recipient_office_ids as number[]) ?? []);
+  return merged;
 }
 
 async function post(userId: number, body: unknown, files: File[] = []) {
@@ -356,6 +373,13 @@ describe("a routed recipient reaches the search index (FR-SRCH-01, §7.5)", () =
     db.query(
       `INSERT INTO offices (id, name, code, level) VALUES (7, 'Municipal Office of Sharif Aguak', 'MO-SAG', 'municipal')`,
     ).run();
+    // A brand new office has nobody in it, and an action copy cannot be sent to a desk with no
+    // officer to name, so the test posts one before it routes.
+    const hashFor7 = await Bun.password.hash("panel2026", { algorithm: "argon2id" });
+    db.query(
+      `INSERT INTO users (username, full_name, password_hash, role, office_id) VALUES ('sag','Sag Officer',?,'R4',7)`,
+    ).run(hashFor7);
+    const sagId = db.query<{ id: number }, []>("SELECT id FROM users WHERE username = 'sag'").get()!.id;
 
     const res = await post(userIds.recordOfficer, registration({ title: "Routing search probe", recipient_office_ids: [] }));
     expect(res.status).toBe(201);
@@ -368,7 +392,7 @@ describe("a routed recipient reaches the search index (FR-SRCH-01, §7.5)", () =
     const routed = await app.request(`${ORIGIN}/api/documents/${doc_code}/transition`, {
       method: "POST",
       headers: { cookie: cookieFor(userIds.recordOfficer), "content-type": "application/json", origin: ORIGIN },
-      body: JSON.stringify({ action: "route", recipient_office_ids: [7] }),
+      body: JSON.stringify({ action: "route", recipient_office_ids: [7], recipient_assignments: [{ office_id: 7, user_id: sagId }] }),
     });
     expect(routed.status).toBe(200);
 

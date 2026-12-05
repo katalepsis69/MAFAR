@@ -30,6 +30,11 @@ beforeAll(async () => {
   db.query(
     `INSERT INTO users (username, full_name, password_hash, role, office_id) VALUES ('it','I T',?,'R2',1)`,
   ).run(hash);
+  // An action copy has to name the officer who answers it, and only an Admin-Finance or a
+  // Municipal Officer is nameable, so the office these tests route to needs one.
+  db.query(
+    `INSERT INTO users (username, full_name, password_hash, role, office_id) VALUES ('fin','F In',?,'R3',1)`,
+  ).run(hash);
 });
 
 afterAll(() => {
@@ -234,6 +239,14 @@ describe("office maintenance and the search index (FR-ADM-02, §7.5)", () => {
     expect(created.status).toBe(201);
     const office = (await created.json()) as { id: number; name: string };
 
+    // The office the rename test routes to was created a moment ago, so it has nobody in it.
+    const officer = db
+      .query<{ id: number }, [number]>(
+        `INSERT INTO users (username, full_name, password_hash, role, office_id)
+         VALUES ('old1','Old Name Officer','not a real hash','R4',?) RETURNING id`,
+      )
+      .get(office.id)!.id;
+
     const fd = new FormData();
     fd.set(
       "payload",
@@ -244,6 +257,7 @@ describe("office maintenance and the search index (FR-ADM-02, §7.5)", () => {
         title: "Search index probe",
         sender_office_id: 1,
         recipient_office_ids: [office.id],
+        recipient_assignments: [{ office_id: office.id, user_id: officer }],
         received_date: "2026-10-08",
       }),
     );
@@ -325,11 +339,11 @@ describe("office maintenance and the search index (FR-ADM-02, §7.5)", () => {
     expect(madeOffice.status).toBe(201);
     const { id: officeId } = (await madeOffice.json()) as { id: number };
 
-    const route = async (ids: number[]) => {
+    const route = async (ids: number[], assignments: { office_id: number; user_id: number }[] = []) => {
       const res = await app.request(`${ORIGIN}/api/documents/${doc_code}/transition`, {
         method: "POST",
         headers: { cookie: `mafarsid=${ro.cookie}`, "content-type": "application/json", origin: ORIGIN },
-        body: JSON.stringify({ action: "route", recipient_office_ids: ids }),
+        body: JSON.stringify({ action: "route", recipient_office_ids: ids, recipient_assignments: assignments }),
       });
       return { status: res.status, error: String(((await res.json()) as { error?: string }).error ?? "") };
     };
@@ -376,6 +390,12 @@ describe("office maintenance and the search index (FR-ADM-02, §7.5)", () => {
         title: "Closed office as sender",
         sender_office_id: officeId,
         recipient_office_ids: [1],
+        recipient_assignments: [
+          {
+            office_id: 1,
+            user_id: db.query<{ id: number }, []>("SELECT id FROM users WHERE username = 'fin'").get()!.id,
+          },
+        ],
         received_date: "2026-10-09",
       }),
     );
@@ -416,7 +436,15 @@ describe("office maintenance and the search index (FR-ADM-02, §7.5)", () => {
     });
     expect(reopen.status).toBe(200);
 
-    const ok = await route([officeId]);
+    // The reopened office has nobody in it, and an action copy cannot go to a desk with no
+    // officer to name, so the test puts one there first.
+    const ccioOfficer = db
+      .query<{ id: number }, [number]>(
+        `INSERT INTO users (username, full_name, password_hash, role, office_id)
+         VALUES ('ccio1','CCIO Officer','not a real hash','R4',?) RETURNING id`,
+      )
+      .get(officeId)!.id;
+    const ok = await route([officeId], [{ office_id: officeId, user_id: ccioOfficer }]);
     expect(ok.status).toBe(200);
     expect(ok.error).toBe("");
     const held = db
