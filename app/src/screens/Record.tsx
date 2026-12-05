@@ -395,58 +395,51 @@ function ActionButton({
                         {o.name}
                       </label>
                       {(isAction || isInfo) && (
-                        <select
-                          aria-label={`Copy kind for ${o.name}`}
-                          className={cn(fieldInline, "w-auto max-w-44")}
-                          value={isInfo ? "information" : "action"}
-                          onChange={(e) => {
-                            const wantInfo = e.target.value === "information";
-                            setRecipients(
-                              wantInfo ? recipients.filter((x) => x !== o.id) : [...recipients, o.id],
-                            );
-                            setInfoRecipients(
-                              wantInfo ? [...infoRecipients, o.id] : infoRecipients.filter((x) => x !== o.id),
-                            );
-                          }}
-                        >
-                          <option value="action">For action</option>
-                          <option value="information">For information</option>
-                        </select>
-                      )}
-                      {isAction && (
-                        <div className="w-full space-y-1 border-t pt-2">
-                          {officers.filter((p) => p.office_id === o.id).length > 0 ? (
-                            <select
-                              aria-label={`Officer who answers this copy for ${o.name}`}
-                              className={cn(field, "max-w-64")}
-                              value={assigned[o.id] ?? ""}
-                              onChange={(e) => {
-                                const next = { ...assigned };
-                                if (e.target.value) next[o.id] = Number(e.target.value);
-                                else delete next[o.id];
-                                setAssigned(next);
-                              }}
-                            >
-                              <option value="">Choose the officer who answers it</option>
-                              {officers
-                                .filter((p) => p.office_id === o.id)
-                                .map((p) => (
-                                  <option key={p.id} value={p.id}>
-                                    {p.full_name} ({ROLE_NAMES[p.role] ?? p.role})
-                                  </option>
-                                ))}
-                            </select>
-                          ) : officers.length === 0 ? (
-                            <p className="text-xs text-destructive">
-                              The officer list did not load. Reload this page before routing.
-                            </p>
-                          ) : (
-                            <p className="text-xs text-destructive">
-                              This office has no Admin-Finance or Municipal Officer, so it cannot be
-                              sent an action copy. Switch it to For information, or add the officer
-                              first.
-                            </p>
-                          )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label={`Copy kind for ${o.name}`}
+                            className={cn(fieldInline, "w-auto min-w-40")}
+                            value={isInfo ? "information" : "action"}
+                            onChange={(e) => {
+                              const wantInfo = e.target.value === "information";
+                              setRecipients(
+                                wantInfo ? recipients.filter((x) => x !== o.id) : [...recipients, o.id],
+                              );
+                              setInfoRecipients(
+                                wantInfo ? [...infoRecipients, o.id] : infoRecipients.filter((x) => x !== o.id),
+                              );
+                            }}
+                          >
+                            <option value="action">For action</option>
+                            <option value="information">For information</option>
+                          </select>
+                          <select
+                            aria-label={`Officer who answers for ${o.name}`}
+                            className={cn(fieldInline, "w-auto min-w-44")}
+                            disabled={!isAction}
+                            value={assigned[o.id] ?? ""}
+                            onChange={(e) => {
+                              const next = { ...assigned };
+                              if (e.target.value) next[o.id] = Number(e.target.value);
+                              else delete next[o.id];
+                              setAssigned(next);
+                            }}
+                          >
+                            <option value="">
+                              {isAction
+                                ? officers.filter((p) => p.office_id === o.id).length > 0
+                                  ? "Choose the officer who answers"
+                                  : "No officer to name in this office"
+                                : "No officer needed"}
+                            </option>
+                            {officers
+                              .filter((p) => p.office_id === o.id)
+                              .map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.full_name} ({ROLE_NAMES[p.role] ?? p.role})
+                                </option>
+                              ))}
+                          </select>
                         </div>
                       )}
                     </div>

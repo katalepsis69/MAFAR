@@ -107,9 +107,6 @@ export function CreateFile({ user }: { user: SessionUser }) {
     }
     return map;
   }, [refs]);
-  // Distinguishes "this office has nobody" from "the list never arrived", which otherwise read
-  // as the same complaint and sent people to add an officer that already exists.
-  const officersLoaded = (refs?.officers?.length ?? 0) > 0;
   const activeType = selectedTypes.find((t) => t.type_code === form.type_code);
   const codePattern = `MAFAR-${activeType?.prefix ?? form.type_code}-${(form.received_date || manilaToday()).slice(0, 4)}-#####`;
 
@@ -137,6 +134,17 @@ export function CreateFile({ user }: { user: SessionUser }) {
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    // Caught here rather than left to the server, because the office list is already on screen
+    // and a person should not have to press Save to learn which row is short a name.
+    const unnamed = form.recipient_office_ids.filter((id) => !form.assigned[id]);
+    if (unnamed.length > 0) {
+      setError(
+        `Name the officer who answers ${
+          unnamed.length === 1 ? "the office marked For action" : `each of the ${unnamed.length} offices marked For action`
+        }.`,
+      );
+      return;
+    }
     setBusy(true);
     setError(null);
     setFieldErrors({});
@@ -460,65 +468,54 @@ export function CreateFile({ user }: { user: SessionUser }) {
                         {o.name}
                       </label>
                       {(isAction || isInfo) && (
-                        <select
-                          aria-label={`Copy kind for ${o.name}`}
-                          className={`${field} max-w-44`}
-                          value={isInfo ? "information" : "action"}
-                          onChange={(e) => {
-                            const wantInfo = e.target.value === "information";
-                            set(
-                              "recipient_office_ids",
-                              wantInfo
-                                ? form.recipient_office_ids.filter((x) => x !== String(o.id))
-                                : [...form.recipient_office_ids, String(o.id)],
-                            );
-                            set(
-                              "information_office_ids",
-                              wantInfo
-                                ? [...form.information_office_ids, String(o.id)]
-                                : form.information_office_ids.filter((x) => x !== String(o.id)),
-                            );
-                          }}
-                        >
-                          <option value="action">For action</option>
-                          <option value="information">For information</option>
-                        </select>
-                      )}
-                      {isAction && (
-                        <div className="w-full space-y-1 border-t pt-2">
-                          {(officersByOffice.get(o.id)?.length ?? 0) > 0 ? (
-                            <label className="block space-y-1 text-sm">
-                              <span className="text-xs font-medium text-muted-foreground">
-                                Answers it
-                              </span>
-                              <select
-                                name={`assigned_${o.id}`}
-                                className={`${field} max-w-64`}
-                                value={form.assigned[String(o.id)] ?? ""}
-                                onChange={(e) =>
-                                  set("assigned", { ...form.assigned, [String(o.id)]: e.target.value })
-                                }
-                                aria-invalid={Boolean(fieldErrors[`assigned_${o.id}`])}
-                              >
-                                <option value="">Choose an officer</option>
-                                {(officersByOffice.get(o.id) ?? []).map((p) => (
-                                  <option key={p.id} value={p.id}>
-                                    {p.full_name} ({ROLE_NAMES[p.role] ?? p.role})
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                          ) : !officersLoaded ? (
-                            <p className="text-xs text-destructive">
-                              The officer list did not load. Reload this page before routing.
-                            </p>
-                          ) : (
-                            <p className="text-xs text-destructive">
-                              This office has no Admin-Finance or Municipal Officer, so it cannot be
-                              sent an action copy. Switch it to For information, or add the officer
-                              first.
-                            </p>
-                          )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label={`Copy kind for ${o.name}`}
+                            className={`${field} w-auto min-w-40`}
+                            value={isInfo ? "information" : "action"}
+                            onChange={(e) => {
+                              const wantInfo = e.target.value === "information";
+                              set(
+                                "recipient_office_ids",
+                                wantInfo
+                                  ? form.recipient_office_ids.filter((x) => x !== String(o.id))
+                                  : [...form.recipient_office_ids, String(o.id)],
+                              );
+                              set(
+                                "information_office_ids",
+                                wantInfo
+                                  ? [...form.information_office_ids, String(o.id)]
+                                  : form.information_office_ids.filter((x) => x !== String(o.id)),
+                              );
+                            }}
+                          >
+                            <option value="action">For action</option>
+                            <option value="information">For information</option>
+                          </select>
+                          {/* Shown beside the kind, not below it, so ticking one office reveals both
+                              choices at once and nobody has to discover the second control. */}
+                          <select
+                            aria-label={`Officer who answers for ${o.name}`}
+                            className={`${field} w-auto min-w-44`}
+                            disabled={!isAction}
+                            value={form.assigned[String(o.id)] ?? ""}
+                            onChange={(e) =>
+                              set("assigned", { ...form.assigned, [String(o.id)]: e.target.value })
+                            }
+                          >
+                            <option value="">
+                              {isAction
+                                ? (officersByOffice.get(o.id)?.length ?? 0) > 0
+                                  ? "Choose the officer who answers"
+                                  : "No officer to name in this office"
+                                : "No officer needed"}
+                            </option>
+                            {(officersByOffice.get(o.id) ?? []).map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.full_name} ({ROLE_NAMES[p.role] ?? p.role})
+                              </option>
+                            ))}
+                          </select>
                         </div>
                       )}
                     </div>
