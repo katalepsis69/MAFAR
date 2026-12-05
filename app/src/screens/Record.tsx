@@ -436,6 +436,10 @@ function ActionButton({
                                   </option>
                                 ))}
                             </select>
+                          ) : officers.length === 0 ? (
+                            <p className="text-xs text-destructive">
+                              The officer list did not load. Reload this page before routing.
+                            </p>
                           ) : (
                             <p className="text-xs text-destructive">
                               This office has no Admin-Finance or Municipal Officer, so it cannot be

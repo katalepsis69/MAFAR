@@ -107,6 +107,9 @@ export function CreateFile({ user }: { user: SessionUser }) {
     }
     return map;
   }, [refs]);
+  // Distinguishes "this office has nobody" from "the list never arrived", which otherwise read
+  // as the same complaint and sent people to add an officer that already exists.
+  const officersLoaded = (refs?.officers?.length ?? 0) > 0;
   const activeType = selectedTypes.find((t) => t.type_code === form.type_code);
   const codePattern = `MAFAR-${activeType?.prefix ?? form.type_code}-${(form.received_date || manilaToday()).slice(0, 4)}-#####`;
 
@@ -505,6 +508,10 @@ export function CreateFile({ user }: { user: SessionUser }) {
                                 ))}
                               </select>
                             </label>
+                          ) : !officersLoaded ? (
+                            <p className="text-xs text-destructive">
+                              The officer list did not load. Reload this page before routing.
+                            </p>
                           ) : (
                             <p className="text-xs text-destructive">
                               This office has no Admin-Finance or Municipal Officer, so it cannot be
