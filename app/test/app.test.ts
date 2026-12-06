@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createApp } from "../src/server/app";
 import { openDb } from "../src/server/db";
+import { createShutdownHandler } from "../src/server/index";
 import { findMafarPort, pickFreePort } from "../src/server/ports";
 import { readCreatedAccounts, rememberCreatedAccount } from "../src/shared/created-accounts";
 import { formatFullName, formatFullNameLive } from "../src/shared/names";
@@ -339,6 +340,26 @@ describe("port resolution (FR-OPS-04)", () => {
       await expect(pickFreePort(mafar.port!)).rejects.toThrow(/already serves a MAFAR server/);
     } finally {
       mafar.stop(true);
+    }
+  });
+
+  test("shutdown handler stops the listener, closes SQLite once, and exits cleanly", async () => {
+    const tempDir = mkdtempSync(path.join(tmpdir(), "mafar-shutdown-"));
+    const tempDb = openDb(path.join(tempDir, "shutdown.db"));
+    const srv = Bun.serve({ port: 0, fetch: () => Response.json({ ok: true }) });
+    const timer = setInterval(() => {}, 60_000);
+    const codes: Array<number | undefined> = [];
+    const shutdown = createShutdownHandler(srv, tempDb, timer, (code) => {
+      codes.push(code);
+    });
+
+    try {
+      await Promise.all([shutdown(), shutdown()]);
+      expect(codes).toEqual([0]);
+      expect(() => tempDb.query("SELECT 1").get()).toThrow();
+    } finally {
+      clearInterval(timer);
+      rmSync(tempDir, { recursive: true, force: true });
     }
   });
 });

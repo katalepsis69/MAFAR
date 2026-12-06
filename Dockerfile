@@ -23,5 +23,5 @@ ENV MAFAR_SERVE_DIST=1 \
     LITESTREAM_REGION=us-west-004
 
 EXPOSE 4310
-# shortcut: restore SQLite replica when B2/S3 credentials are present; seed demo accounts only on first boot.
-CMD ["sh", "-c", "mkdir -p \"$(dirname \"$MAFAR_DB\")\"; if [ -n \"$LITESTREAM_BUCKET\" ] && [ -n \"$LITESTREAM_ACCESS_KEY_ID\" ] && [ -n \"$LITESTREAM_SECRET_ACCESS_KEY\" ]; then litestream restore -if-replica-exists -config /etc/litestream.yml \"$MAFAR_DB\"; [ -f \"$MAFAR_DB\" ] || bun run scripts/seed.ts; exec litestream replicate -config /etc/litestream.yml -exec \"bun run src/server/index.ts --serve\"; else [ -f \"$MAFAR_DB\" ] || bun run scripts/seed.ts; exec bun run src/server/index.ts --serve; fi"]
+# shortcut: abort on restore error so a transient S3/LTX failure never falls through to seed.ts and overwrites the replica.
+CMD ["sh", "-c", "set -e; mkdir -p \"$(dirname \"$MAFAR_DB\")\"; if [ -n \"$LITESTREAM_BUCKET\" ] && [ -n \"$LITESTREAM_ACCESS_KEY_ID\" ] && [ -n \"$LITESTREAM_SECRET_ACCESS_KEY\" ]; then n=0; until litestream restore -if-replica-exists -config /etc/litestream.yml \"$MAFAR_DB\"; do n=$((n+1)); [ \"$n\" -lt 3 ] || exit 1; sleep 2; done; [ -f \"$MAFAR_DB\" ] || bun run scripts/seed.ts; exec litestream replicate -config /etc/litestream.yml -exec \"bun run src/server/index.ts --serve\"; else [ -f \"$MAFAR_DB\" ] || bun run scripts/seed.ts; exec bun run src/server/index.ts --serve; fi"]
