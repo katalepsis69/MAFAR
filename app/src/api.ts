@@ -408,3 +408,77 @@ export const systemInfo = () =>
   }>("/api/system");
 export const makeSnapshot = () =>
   call<{ file: string; bytes: number; sameVolume: boolean }>("/api/system/snapshot", { method: "POST" });
+
+export interface IntakeRequest {
+  id: number;
+  req_code: string;
+  office_id: number;
+  office_name: string;
+  requester_name: string;
+  requester_email: string | null;
+  requester_phone: string;
+  request_kind: "Supplies" | "Documentation";
+  subject: string;
+  details: string;
+  status: "r4_review" | "forwarded_r1" | "registered" | "rejected";
+  rejection_reason: string | null;
+  r4_notes: string | null;
+  document_id: number | null;
+  doc_code: string | null;
+  document_status: string | null;
+  created_at_utc: string;
+  forwarded_at_utc: string | null;
+  rejected_at_utc: string | null;
+  registered_at_utc: string | null;
+}
+
+export interface PublicTrackView {
+  req_code: string;
+  request_kind: "Supplies" | "Documentation";
+  subject: string;
+  office_name: string;
+  created_at_utc: string;
+  stage_index: number;
+  stopped: boolean;
+  public_stage: string;
+  public_label: string;
+  summary: string;
+  reason: string | null;
+  milestones: { title: string; detail: string | null; at_utc: string }[];
+}
+
+export const publicTrack = (code: string) =>
+  call<{ request: PublicTrackView }>(`/api/public/track/${encodeURIComponent(code)}`);
+
+export const listIntake = (status?: string) =>
+  call<{ requests: IntakeRequest[] }>(
+    status ? `/api/intake?${new URLSearchParams({ status })}` : "/api/intake",
+  );
+
+export const getIntake = (code: string) =>
+  call<{ request: IntakeRequest }>(`/api/intake/${encodeURIComponent(code)}`);
+
+export const createIntake = (input: {
+  requester_name: string;
+  requester_phone: string;
+  requester_email?: string;
+  request_kind: "Supplies" | "Documentation";
+  subject: string;
+  details?: string;
+}) =>
+  call<{ request: IntakeRequest }>("/api/intake", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
+export const forwardIntake = (code: string, notes?: string) =>
+  call<{ request: IntakeRequest }>(`/api/intake/${encodeURIComponent(code)}/forward`, {
+    method: "POST",
+    body: JSON.stringify({ notes: notes ?? "" }),
+  });
+
+export const rejectIntake = (code: string, reason: string) =>
+  call<{ request: IntakeRequest }>(`/api/intake/${encodeURIComponent(code)}/reject`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });

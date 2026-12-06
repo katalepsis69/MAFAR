@@ -9,6 +9,7 @@ import { registerWorkflowRoutes } from "./workflow.api";
 import { registerNotificationRoutes } from "./notify.api";
 import { registerReportRoutes } from "./reports.api";
 import { registerAdminRoutes } from "./admin.api";
+import { registerRequestRoutes } from "./requests.api";
 import { ROLES } from "./admin";
 import { formatFullName } from "../shared/names";
 import { appendAudit } from "./audit";
@@ -245,6 +246,7 @@ export function createApp(db: Database) {
   registerNotificationRoutes(app);
   registerReportRoutes(app);
   registerAdminRoutes(app);
+  registerRequestRoutes(app);
 
   // §2.1: production is one process serving both the API and the SPA. Off by default
   // because the dev flow serves the shell from Vite and only proxies /api, and an empty

@@ -32,6 +32,7 @@ export function Notifications() {
       // Reading the document matters more than recording the read flag (FR-NOT-06).
     }
     if (n.doc_code) go(`/documents/${n.doc_code}`);
+    else if (n.type === "intake_forwarded") go("/intake");
     else load();
   }
 

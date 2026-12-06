@@ -15,6 +15,8 @@ import { Users } from "@/screens/Users";
 import { Maintenance } from "@/screens/Maintenance";
 import { Audit } from "@/screens/Audit";
 import { Account } from "@/screens/Account";
+import { Intake } from "@/screens/Intake";
+import { PublicTrack } from "@/screens/PublicTrack";
 import { VIEWS, type View } from "@/nav";
 
 function safeDecode(value: string): string | null {
@@ -32,6 +34,7 @@ function safeDecode(value: string): string | null {
  */
 const GUARDS: Record<string, string[]> = {
   "/create": ["R1"],
+  "/intake": ["R1", "R2", "R4", "R6"],
   "/users": ["R2"],
   "/maintenance": ["R2"],
   "/audit": ["R2", "R6"],
@@ -93,6 +96,15 @@ export default function App() {
       if (allowed && !allowed.includes(session.role)) go("/");
     }
   }, [session, route.path]);
+
+  if (route.path === "/track") {
+    return (
+      <PublicTrack
+        initialCode={route.query.get("code") ?? undefined}
+        signedIn={Boolean(session)}
+      />
+    );
+  }
 
   if (session === undefined) {
     return (
@@ -156,7 +168,9 @@ export default function App() {
             nav={route.nav}
           />
         ) : route.path === "/create" ? (
-          <CreateFile user={session} />
+          <CreateFile user={session} intakeCode={route.query.get("intake") ?? undefined} />
+        ) : route.path === "/intake" ? (
+          <Intake user={session} />
         ) : route.path === "/reports" ? (
           <Reports />
         ) : route.path === "/notifications" ? (

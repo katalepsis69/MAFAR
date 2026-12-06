@@ -6,6 +6,7 @@ import { looksLikeCodeStart } from "../shared/grammar";
 import { appendAudit } from "./audit";
 import { storeFiles, disposeFiles, type StoredFile } from "./files";
 import { notifyOffice } from "./notify";
+import { linkExternalRequestInTx, notifyExternalMilestone } from "./requests";
 
 // A withdrawn document stays visible only to IT Personnel and the Director (FR-DOC-07).
 export const WITHDRAWN_VISIBLE_ROLES = new Set(["R2", "R6"]);
@@ -42,6 +43,7 @@ export const registrationSchema = z
     received_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
     tags: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+    external_request_code: z.string().trim().max(40).nullish(),
   })
   // FR-DOC-03: records offices produce this typo constantly, so the message names both
   // fields instead of reporting an invalid date.
@@ -284,6 +286,7 @@ export async function registerDocument(
 
   let docCode = "";
   let docId = 0;
+  let linkedExternal = false;
 
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -324,6 +327,27 @@ export async function registerDocument(
         now,
       )!;
     docId = inserted.id;
+
+    if (form.external_request_code) {
+      const linked = linkExternalRequestInTx(
+        db,
+        form.external_request_code,
+        docId,
+        docCode,
+        user,
+        now,
+        ctx,
+      );
+      if (!linked) {
+        throw new RejectRequest([
+          {
+            path: "external_request_code",
+            message: "Only forwarded physical requests waiting on central intake can be registered.",
+          },
+        ]);
+      }
+      linkedExternal = true;
+    }
 
     for (const label of form.tags) {
       db.query(`INSERT INTO tags (name) VALUES (?) ON CONFLICT (name) DO NOTHING`).run(label);
@@ -410,10 +434,15 @@ export async function registerDocument(
     throw e;
   }
 
+  const finalStatus = refs.recipients.length || refs.information.length ? "pending" : "logged";
+  if (linkedExternal) {
+    notifyExternalMilestone(db, docId, finalStatus);
+  }
+
   return {
     doc_code: docCode,
     id: docId,
-    status: refs.recipients.length || refs.information.length ? "pending" : "logged",
+    status: finalStatus,
     attachments: written,
   };
 }

@@ -16,6 +16,7 @@ export interface NavItem {
 export const NAV: NavItem[] = [
   { href: "/", label: "Dashboard", roles: ["R1", "R2", "R3", "R4", "R5", "R6"] },
   { href: "/create", label: "Create File", roles: ["R1"], hint: "Register an incoming document" },
+  { href: "/intake", label: "Physical intake", roles: ["R1", "R4"], hint: "Log walk-in requests and forward to central" },
   // One entry for the whole table (docs/01 §6: the views are tabs of one screen, not
   // screens); the view tabs themselves live on S-02 in DocumentList.
   { href: "/documents?view=all", label: "Documents", roles: ["R1", "R2", "R3", "R4", "R5", "R6"] },

@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { SessionUser } from "./sessions";
 import { appendAudit } from "./audit";
 import { notifyOffice, notifyOriginator } from "./notify";
+import { notifyExternalMilestone } from "./requests";
 import { buildScope, resolveAssignments, retagDocument, RejectRequest } from "./documents";
 import { ruleFor, type Action, type Status } from "./policy";
 
@@ -355,6 +356,13 @@ export function applyTransition(
     if (e instanceof TransitionReject) throw e;
     throw e;
   }
+
+  notifyExternalMilestone(
+    db,
+    doc.id,
+    rule.to,
+    rule.action === "disapprove" || rule.action === "cancel" ? reason : undefined,
+  );
 
   return { doc_code: doc.doc_code, from: doc.status, to: rule.to };
 }

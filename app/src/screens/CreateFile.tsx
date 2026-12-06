@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { registerDocument, reference, type DocType, type Office, type Officer, type SessionUser } from "@/api";
+import {
+  getIntake,
+  registerDocument,
+  reference,
+  type DocType,
+  type IntakeRequest,
+  type Office,
+  type Officer,
+  type SessionUser,
+} from "@/api";
 import { go } from "@/router";
 import { ROLE_NAMES } from "@/nav";
 import { manilaToday } from "@/clock";
@@ -19,7 +28,7 @@ import { parseTags } from "@/shared/tags";
  * nothing and leaves nothing on the server (acceptance criterion 12), which is why there is
  * no staging folder and no orphan sweeper anywhere in this project.
  */
-export function CreateFile({ user }: { user: SessionUser }) {
+export function CreateFile({ user, intakeCode }: { user: SessionUser; intakeCode?: string }) {
   const [step, setStep] = useState<1 | 2>(1);
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -27,6 +36,7 @@ export function CreateFile({ user }: { user: SessionUser }) {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [refs, setRefs] = useState<{ offices: Office[]; types: DocType[]; officers: Officer[] } | null>(null);
+  const [intakeInfo, setIntakeInfo] = useState<IntakeRequest | null>(null);
 
   const [form, setForm] = useState({
     type_code: "LTR",
@@ -92,6 +102,36 @@ export function CreateFile({ user }: { user: SessionUser }) {
       live = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!intakeCode) return;
+    let live = true;
+    void getIntake(intakeCode)
+      .then((res) => {
+        if (!live) return;
+        const req = res.request;
+        setIntakeInfo(req);
+        const noteLines = [
+          `Physical ${req.request_kind} request (${req.req_code}) from ${req.requester_name} (${req.requester_phone}).`,
+          req.details,
+          req.r4_notes ? `Municipal note: ${req.r4_notes}` : "",
+        ].filter(Boolean);
+        setForm((f) => ({
+          ...f,
+          title: f.title || req.subject,
+          description: f.description || noteLines.join("\n"),
+          sender_office_id: String(req.office_id),
+        }));
+      })
+      .catch(() => {
+        if (live) setError(`Could not load forwarded request ${intakeCode}.`);
+      });
+    return () => {
+      live = false;
+    };
+  }, [intakeCode]);
+
+  const activeIntake = intakeCode ? intakeInfo : null;
 
   const selectedTypes: DocType[] = useMemo(() => refs?.types.filter((t) => t.is_active === 1) ?? [], [refs]);
   const openOffices: Office[] = useMemo(
@@ -161,6 +201,7 @@ export function CreateFile({ user }: { user: SessionUser }) {
           date_of_letter: form.date_of_letter || null,
           due_date: form.due_date || null,
           tags: parseTags(form.tags),
+          external_request_code: activeIntake?.req_code ?? (intakeCode || null),
         },
         files,
       );
@@ -189,6 +230,11 @@ export function CreateFile({ user }: { user: SessionUser }) {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5 px-4 sm:px-6">
+          {activeIntake && (
+            <p className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+              Registering forwarded request <span className="font-mono font-semibold">{activeIntake.req_code}</span> from {activeIntake.office_name}.
+            </p>
+          )}
           {error && <Failed message={error} onRetry={() => { setError(null); void loadRefs(); }} />}
 
           <label

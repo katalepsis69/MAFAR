@@ -9,6 +9,7 @@ import {
   type CreatedAccountHint,
   type OpenOffice,
 } from "@/api";
+import { go } from "@/router";
 import { ROLE_NAMES } from "@/nav";
 import { formatFullName, formatFullNameLive } from "@/shared/names";
 import { Button } from "@/components/ui/button";
@@ -367,18 +368,28 @@ export function Login({ onSignedIn }: { onSignedIn: () => void }) {
           )}
 
           {mode === "signin" && (
-            <Button
-              type="button"
-              variant="outline"
-              className="mt-3 min-h-11 w-full"
-              onClick={() => {
-                setMode("signup");
-                setError(null);
-                setNotice(null);
-              }}
-            >
-              Create an account
-            </Button>
+            <div className="mt-3 space-y-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 w-full"
+                onClick={() => {
+                  setMode("signup");
+                  setError(null);
+                  setNotice(null);
+                }}
+              >
+                Create an account
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="min-h-11 w-full"
+                onClick={() => go("/track")}
+              >
+                Track a physical request
+              </Button>
+            </div>
           )}
         </div>
       </Card>
