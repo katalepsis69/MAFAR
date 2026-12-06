@@ -175,9 +175,14 @@ export function applyTransition(
   }
 
   // One signature cannot appear twice on one document. The officer named to answer a copy has
-  // already put their name on it, so they are not also the person who decides it. Endorse is
-  // left alone because the chain has to stay able to hop more than once.
-  if (rule.action === "approve" || rule.action === "disapprove") {
+  // already put their name on it, so they are not also the person who endorses or decides it.
+  //
+  // Not reachable by choosing a role: an action copy can only be named to an R3 or an R4, and
+  // endorsing or deciding needs an R5 or an R6. The door left open is a role change after the
+  // assignment, so an officer who answers and is then promoted does not become both halves. A
+  // repeat endorsement by the same Provincial Head still works, because the row that records
+  // their endorsement belongs to their office and is not assigned to them personally.
+  if (rule.action === "approve" || rule.action === "disapprove" || rule.action === "endorse") {
     const alreadyAnswered = db
       .query<{ n: number }, [number, number, number]>(
         `SELECT COUNT(*) AS n FROM document_recipients

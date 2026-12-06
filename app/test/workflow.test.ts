@@ -665,6 +665,37 @@ describe("action copies and information copies (FR-WF-01, FR-WF-05)", () => {
     expect(after.acted_by).toBe("mo");
     expect(after.acted_at_utc).not.toBeNull();
   });
+
+  test("an officer who answered a copy cannot also endorse or decide it", async () => {
+    // Naming a role that can decide is already refused, so the only way both halves land on one
+    // person is a promotion after the assignment. That is the door this closes.
+    const moId = db.query<{ id: number }, []>("SELECT id FROM users WHERE username = 'mo'").get()!.id;
+    const it = await signIn("it");
+    const setRole = (role: string) => call(it, "PATCH", `/api/accounts/${moId}`, { role });
+
+    const decideCode = await newDocument("Answered then made director");
+    const mo = await signIn("mo");
+    expect((await call(mo, "POST", `/api/documents/${decideCode}/respond`, { response: "acted" })).status).toBe(200);
+    expect((await setRole("R6")).status).toBe(200);
+    const decide = await call(mo, "POST", `/api/documents/${decideCode}/transition`, { action: "approve" });
+    expect(decide.status).toBe(403);
+    expect(decide.json.error).toMatch(/answered this document/i);
+
+    // Same door, the other half: promoted to the role that endorses.
+    expect((await setRole("R4")).status).toBe(200);
+    const endorseCode = await newDocument("Answered then made provincial head");
+    expect((await call(mo, "POST", `/api/documents/${endorseCode}/respond`, { response: "acted" })).status).toBe(200);
+    expect((await setRole("R5")).status).toBe(200);
+    const endorse = await call(mo, "POST", `/api/documents/${endorseCode}/transition`, {
+      action: "endorse",
+      endorse_to_office_id: 1,
+    });
+    expect(endorse.status).toBe(403);
+    expect(endorse.json.error).toMatch(/answered this document/i);
+
+    // Put the account back, so the rest of the suite sees the office it expects.
+    expect((await setRole("R4")).status).toBe(200);
+  });
 });
 
 describe("overdue alerts (FR-NOT-02, FR-NOT-07, criterion 6)", () => {
