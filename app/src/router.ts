@@ -16,7 +16,12 @@ export interface Route {
 let nav = 0;
 
 function read(): Route {
-  const raw = window.location.hash.replace(/^#/, "") || "/";
+  const hashRaw = window.location.hash.replace(/^#/, "");
+  const pathFallback =
+    window.location.pathname && window.location.pathname !== "/"
+      ? `${window.location.pathname}${window.location.search}`
+      : "/";
+  const raw = hashRaw || pathFallback;
   const [path, qs] = raw.split("?");
   return { path: path || "/", query: new URLSearchParams(qs ?? ""), nav: ++nav };
 }
